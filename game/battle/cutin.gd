@@ -9,6 +9,12 @@ const MINT := Color("47c7aa")
 const EMBER := Color("ee7344")
 const SIZE := Vector2(624,396)
 const PAIR := Vector2(755,286)
+const HEAL_SCALE := 0.72
+# Each square painting has its own eye midpoint and framing at 1280 x 720.
+const HERO := {"art":preload("res://art/resolve/hero.jpg"), "eyes":Vector2(0.478,0.422), "zoom":448.0}
+const SHOUT := {"art":preload("res://art/resolve/hero_shout.jpg"), "eyes":Vector2(0.504,0.425), "zoom":428.0}
+const LIA := {"art":preload("res://art/resolve/lia.jpg"), "eyes":Vector2(0.586,0.400), "zoom":502.0}
+const FOCUS := {"art":preload("res://art/resolve/lia_focus.jpg"), "eyes":Vector2(0.598,0.400), "zoom":502.0}
 var plates: Array[Sprite2D] = []
 var alpha := 0.0
 var progress := 0.0
@@ -24,10 +30,8 @@ func _init(b) -> void:
 		plate.centered = false
 		plate.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		plate.show_behind_parent = true
-		plate.texture = b.portraits[i]
 		var ink := ShaderMaterial.new()
 		ink.shader = WASH
-		ink.set_shader_parameter("eyes",Vector2(0.47,0.38) if i == 0 else Vector2(0.55,0.347))
 		ink.set_shader_parameter("direction",-1.0 if i == 0 else 1.0)
 		plate.material = ink
 		plate.hide()
@@ -38,13 +42,16 @@ func _init(b) -> void:
 func sync(b) -> void:
 	alpha = 0.0
 	paired = b.sequence != null and b.sequence.striking
+	var shout := paired
 	if paired:
+		right = false
 		time = b.sequence.elapsed
 		progress = smoothstep(0,0.16,time)
 		alpha = smoothstep(0,0.083,time)*(1.0-smoothstep(0.36,0.566,time))
 	elif not b.sequence and b.state == b.Phase.MOTION and b.actor < 2:
-		var id: String = Rules.LOADOUT[b.actor][b.cmd]
-		if b.boosting or id in ["shatter","rain"] or (id == "ember" and (b.rules.weak(b.actor,b.cmd) or not b.follow_ups.is_empty())):
+		var id: String = b.rules.action_id(b.actor,b.cmd)
+		if b.boosting or id in ["shatter","rain","heavy","pierce"] or (id == "ember" and (b.rules.weak(b.actor,b.cmd) or not b.follow_ups.is_empty())):
+			shout = id in ["shatter","heavy"]
 			time = b.elapsed
 			progress = smoothstep(0,0.145,time)
 			alpha = smoothstep(0,0.081,time)*(1.0-smoothstep(0.297,0.56,time))
@@ -56,19 +63,32 @@ func sync(b) -> void:
 		if not plate.visible:
 			continue
 		var is_right := i == 1 if paired else right
+		var painting := SHOUT if shout else HERO
+		if i == 1:
+			painting = FOCUS if right else LIA
+		var ink: ShaderMaterial = plate.material
+		if plate.texture != painting.art:
+			plate.texture = painting.art
+			ink.set_shader_parameter("eyes",painting.eyes)
 		var extent := PAIR if paired else SIZE
-		var base := 66.0 if paired else (66.0 if right else 102.0)
+		var base := 66.0 if paired else (133.0 if right else 102.0)
 		plate.position = Vector2(1280 if is_right else 0,base)
 		plate.scale = extent/plate.texture.get_size()*Vector2(-1 if is_right else 1,1)
-		var ink: ShaderMaterial = plate.material
-		var anchor := Vector2(321,137) if paired else (Vector2(191,193) if right else Vector2(149,153))
+		# Scale the whole healing panel so the spellcaster's chin stays inside the ink.
+		if right:
+			plate.scale *= HEAL_SCALE
+		# Keep Lia's face left of the boost ring around her sprite.
+		var anchor := Vector2(149,172) if i == 0 else Vector2(114,166)
+		if paired:
+			anchor = Vector2(321,126)
+		elif right:
+			anchor = Vector2(191,172)
 		anchor.x += -23*(1-progress)+18*time
 		ink.set_shader_parameter("extent",extent)
 		ink.set_shader_parameter("anchor",anchor)
-		ink.set_shader_parameter("zoom",(1180 if paired else (738 if right else 458))*(1+time*0.14))
+		ink.set_shader_parameter("zoom",painting.zoom*(0.66 if paired else 1.0)*(1+time*0.14))
 		ink.set_shader_parameter("slope",(0.11 if not is_right else -0.11) if paired else 0.17)
 		ink.set_shader_parameter("paired",paired)
-		ink.set_shader_parameter("healing",right and not paired)
 		ink.set_shader_parameter("reveal",progress)
 		ink.set_shader_parameter("sweep",time*2.5-0.09)
 		ink.set_shader_parameter("fade",alpha)
@@ -82,11 +102,12 @@ func ornaments(b) -> void:
 		if not plate.visible:
 			continue
 		var flip := plate.scale.x < 0.0
-		b.draw_set_transform(plate.position,0,Vector2(-1 if flip else 1,1))
+		var scale := HEAL_SCALE if right else 1.0
+		b.draw_set_transform(plate.position,0,Vector2(-1 if flip else 1,1)*scale)
 		var slope := (0.11 if not flip else -0.11) if paired else 0.17
 		var span := (640 if paired else 472)*progress
 		var base := 143 if paired else 198
-		var half_h := 89 if paired else (66 if right else 148)
+		var half_h := 89 if paired else 148
 		var center := 321 if paired else (191 if right else 149)
 		var gold := Color(GOLD,alpha*0.92)
 		var color := (MINT if flip else SAPPHIRE) if paired else hue
@@ -94,7 +115,7 @@ func ornaments(b) -> void:
 		for side in [-1,1]:
 			var y: float = base+side*half_h+slope*center
 			var a := Vector2(0,y)
-			var end_x: float = span-side*progress*((-61 if flip else 61) if paired else (40 if right else 92))
+			var end_x: float = span-side*progress*((-61 if flip else 61) if paired else 92)
 			var z := Vector2(end_x,y-slope*end_x)
 			var bend := a.lerp(z,0.58)+Vector2(0,side*12)
 			b.effects.cut(b,a,bend,z,5.5,GOLD,alpha*0.85)

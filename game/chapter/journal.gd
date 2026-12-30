@@ -1,5 +1,5 @@
 extends RefCounted
-## P13 · Both pages are read-only. Only the director can change the route.
+## P19 · 村庄路网、目的地与照护记录。任务条目见 ui/quests.gd。
 const UI := preload("res://ui/nautical.gd")
 const IVORY := Color("fff8e9")
 const GOLD := Color("ffdda0")
@@ -10,19 +10,19 @@ const INK := Color("111124")
 const BLUE := Color("bfdaef")
 const CHART := Rect2(32,84,896,504)
 const PLACES := [
-	["mill","村西磨坊","照护莱因哈特，修门窗、调药或做饭。"],
-	["mar","药师玛莎","药房买药 4 银，也可坦白求助。"],
+	["mill","村西磨坊","莱因哈特在磨坊休养。"],
+	["mar","药师玛莎","北街药房　·　止血药与绷带 4 银。"],
 	["inn","酒馆贝莎","晚餐 3 银，糖果 1 银。"],
-	["well","村井","在井边按 F 取水，不花银币。"],
-	["gray","铁匠格雷","汇报灯塔之行，借锤、制钉和修锁。"],
-	["farmer","农户","花 2 银买菜蛋，带回磨坊烹饪。"],
-	["hunter","猎人罗恩","帮忙检查陷阱换兔肉，或打听狼群。"],
-	["forest","林中狼穴","可采药、摘野菜、检查陷阱和追踪狼群。"],
-	["henry","老亨利","对照古代航海图，调查旧港。"],
-	["kids","村中孩童","次日调查磨坊里的幽灵。"],
-	["shop","杂货店","在柜台的秤前按 F，用铜币购买补给。"],
-	["home","山坡小屋","进屋调查物品，休整队伍。"],
-	["traveler","冒险者","进酒馆找外乡冒险者交谈。"]
+	["well","村井","村中水井　·　取水免费。"],
+	["gray","铁匠格雷","北街的铁匠工坊。"],
+	["farmer","农户","蔬菜和鸡蛋 2 银。"],
+	["hunter","猎人罗恩","东村口　·　村道北侧。"],
+	["forest","森林入口","村东林地　·　沿东村口外的路往东。"],
+	["henry","老亨利","村井东南　·　村长老亨利。"],
+	["kids","村中孩童","白帆村的孩子们。"],
+	["shop","杂货店","村井西侧　·　补给用铜币结算。"],
+	["home","山坡小屋","风车街东侧。"],
+	["traveler","冒险者","酒馆里的外乡人。"]
 ]
 const INDOORS := ["mill","mar","inn","gray","shop","home","traveler"]
 static var _chart: Texture2D
@@ -39,6 +39,21 @@ static func _title(id: String) -> String:
 	return "未设置"
 
 
+static func _description(v: Dictionary, place: Array) -> String:
+	match place[0]:
+		"henry":
+			if v.get("port_entrance",false): return "村井东南　·　港口遗址考证完成，地下入口尚未开放。"
+			if v.get("port",false): return "村井东南　·　找老亨利打开调查选单，取证或汇报。"
+			if v.get("map_stage",0): return "村井东南　·　找老亨利继续核对旧航海图。"
+		"hunter":
+			if v.get("wolves",false) and not v.get("wolf_reported",false): return "东村口　·　向罗恩回报狼群调查。"
+			if v.get("traps",0) == 2: return "东村口　·　向罗恩回报陷阱检查。"
+		"forest":
+			if v.get("trail",0) and not v.get("wolves",false): return "村东林地　·　到森林入口调查狼群。"
+			if v.get("traps",0)==1: return "村东林地　·　检查罗恩的陷阱。"
+	return place[2] if _open(v,place[0]) else "暂不可选"
+
+
 static func _key(i: int) -> String:
 	return str((i+1)%10) if i < 10 else "·"
 
@@ -47,41 +62,38 @@ static func _key(i: int) -> String:
 static func _steps(c) -> Array:
 	var v: Dictionary = c.v
 	var bag: Dictionary = c.app.party
-	var herbs := "森林采集　月露草 %d/1、红蓟根 %d/1　·　回磨坊调制" % [mini(1,bag.grass),int(v.get("redroot",false))]
-	var medicine := "向玛莎买药 4 银或坦白求助，也可采药自制。"
+	var herbs := PackedStringArray()
+	if bag.grass > 0: herbs.append("月露草 ×%d" % bag.grass)
+	if v.get("redroot",false): herbs.append("红蓟根")
+	var medicine := "止血药尚未备妥。"
 	if v.get("medicine",false):
 		medicine = "已在磨坊调好止血药。" if v.get("alchemy",false) else "治疗物资已备妥。"
-	elif v.get("redroot",false) and bag.grass > 0:
-		medicine = "两种药草齐备，回磨坊工作台调制止血药。"
-	var meal := "酒馆晚餐 3 银，或向农户买菜蛋 2 银。"
+	var meal := "晚餐尚未备好。"
 	var food := PackedStringArray()
 	for item: String in ["eggs","greens","rabbit"]:
 		if v.get(item,false): food.append({"eggs":"菜蛋","greens":"野菜","rabbit":"兔肉"}[item])
 	if bag.bread > 0: food.append("面包")
 	if v.get("meal",false):
 		meal = "已备好" + str(v.get("dish","晚餐")) + "。"
-	elif not food.is_empty():
-		meal = "已有" + "、".join(food) + "。回磨坊" + ("送出一份面包。" if bag.bread > 0 else "在灶台做饭。")
-	var tools := "汇报后向格雷借钉锤，趁热制钉，再按示范修锁。"
+	var tools := "修缮用的工具和材料尚未备齐。"
 	if v.get("tools",false):
 		tools = "钉锤、铁钉、木板、门锁和铰链已备齐。"
 	elif v.get("hammer",false):
-		tools = "已借钉锤，回铁匠工坊继续制钉与修锁。"
-	var repair := "先取齐工具，再回磨坊工作台修门框和门锁。"
+		tools = "已借到格雷的旧钉锤。"
+	var repair := "磨坊的门窗还有破损。"
 	if v.MILL_REPAIRED > 0:
 		repair = "门窗和门锁已修好。" + ("已装内锁挡板。" if v.MILL_REPAIRED > 1 else "")
-	elif v.get("tools",false):
-		repair = "工具齐备，回磨坊工作台修好门窗并试锁。"
 	return [
-		["备止血药",v.get("medicine",false),medicine,herbs if not v.get("medicine",false) else ""],
-		["准备晚餐",v.get("meal",false),meal,"也可回磨坊做饭、煮野菜汤或送出面包。" if not v.get("meal",false) and food.is_empty() else ""],
-		["取饮用水",v.get("water",false),"饮水已备齐。" if v.get("water",false) else "到村井旁按 F 取水，不花银币。"],
-		["汇报灯塔",v.get("report",false),"已向格雷汇报。" if v.get("report",false) else "去铁匠工坊找格雷，汇报灯塔之行后可借工具。"],
+		["备止血药",v.get("medicine",false),medicine,"持有　"+"、".join(herbs) if not herbs.is_empty() else ""],
+		["准备晚餐",v.get("meal",false),meal,"持有　"+"、".join(food) if not food.is_empty() else ""],
+		["取饮用水",v.get("water",false),"饮水已备齐。" if v.get("water",false) else "还缺饮用水。"],
+		["汇报灯塔",v.get("report",false),"已向格雷汇报。" if v.get("report",false) else "格雷还在等灯塔的消息。"],
 		["备齐工具",v.get("tools",false),tools],
 		["修好门窗",v.MILL_REPAIRED > 0,repair]
 	]
 
 
+# Retained for the P13 regression. The journal never picks a destination.
 static func _next(steps: Array, recommended: String) -> int:
 	match recommended:
 		"well": return 2
@@ -98,7 +110,6 @@ static func _next(steps: Array, recommended: String) -> int:
 static func paint(c, is_map: bool) -> void:
 	var app = c.app
 	var current := clampi(app.cursor,0,PLACES.size()-1)
-	var recommendation: String = c.recommended()
 	var tracked: String = c.tracked
 	app.draw_texture_rect(c._art("journal"),UI.SCREEN,false)
 	# Keep daylight on the wheel and the beacon between the two ink washes.
@@ -120,21 +131,20 @@ static func paint(c, is_map: bool) -> void:
 	app._txt("任务钱袋",1002,43,16,DUST)
 	app._txt("%d  银" % c.v.silver,1104,45,23,GOLD,116,true,true)
 	if is_map:
-		_map(c,current,tracked,recommendation)
+		_map(c,current,tracked)
 	else:
-		_notes(c,recommendation)
-		_destinations(c,current,tracked,recommendation)
+		_notes(c)
+		_destinations(c,current,tracked)
 	app._txt("方向键   选择　　　 Enter / 点击   追踪　　　 Tab   切页　　　 Esc   返回　　　 F   到场后互动",0,700,16,IVORY,1280,true)
 
 
-static func _notes(c, recommendation: String) -> void:
+static func _notes(c) -> void:
 	var app = c.app
 	var v: Dictionary = c.v
 	var tasks := _steps(c)
 	var done := 0
 	for task in tasks:
 		if task[1]: done += 1
-	var next := _next(tasks,recommendation)
 	var tomorrow: bool = v.get("tomorrow",false)
 	app._txt("白帆村    /    " + ("磨坊里的幽灵" if tomorrow else "磨坊里的客人"),51,102,16,GOLD,-1,false,true)
 	app._txt("救助莱因哈特",47,149,36,IVORY,-1,false,true)
@@ -143,45 +153,38 @@ static func _notes(c, recommendation: String) -> void:
 		var pos := Vector2(302+i*24,136)
 		app.draw_arc(pos,6,0,TAU,24,MINT if tasks[i][1] else Color("e6d4b7c9"),1.4,true)
 		if tasks[i][1]: UI.star(app,pos,5,MINT)
-	var action := _title(recommendation)
-	if tomorrow: action = "去磨坊外找孩子们"
-	elif c.ready(): action = "回磨坊，与莱因哈特交谈后选择入夜"
-	elif next >= 0: action += "　·　" + str(tasks[next][0])
 	UI.fade(app,Rect2(38,166,508,37),Color("97744265"),Color("9f814100"))
 	UI.star(app,Vector2(59,184),9,GOLD)
-	app._txt("下一步    "+action,81,191,18,GOLD,-1,false,true)
+	var status := "夜前准备已完成" if c.ready() else "夜前准备　·　尚有 %d 件" % (tasks.size()-done)
+	if tomorrow: status = "昨夜的照护记录"
+	app._txt(status,81,191,18,GOLD,-1,false,true)
 	app.draw_line(Vector2(60,229),Vector2(60,498),Color("e9d4ad66"),1,true)
 	var y := 214
 	for i in tasks.size():
 		var step: Array = tasks[i]
 		var complete: bool = step[1]
-		var locked: bool = (i == 4 and not tasks[3][1]) or (i == 5 and not tasks[4][1])
-		var tint := MINT if complete else (GOLD if i==next else DUST)
 		var note: String = step[2]
 		var marker := Vector2(60,y+17)
 		app.draw_circle(marker,8,Color("0a1e26"))
 		if complete:
 			app.draw_arc(marker,7,0,TAU,24,MINT,1,true)
 			app.draw_polyline(PackedVector2Array([marker+Vector2(-4,0),marker+Vector2(-1,3),marker+Vector2(5,-3)]),MINT,2,true)
-		elif locked:
-			app.draw_arc(marker+Vector2(0,-2),4,PI,TAU,12,tint,1.5,true)
-			app.draw_rect(Rect2(marker-Vector2(5,1),Vector2(10,7)),tint)
-		elif i==next: UI.star(app,marker,10,GOLD)
 		else:
-			app.draw_arc(marker,5,0,TAU,20,tint,1.3,true)
-		app._txt(step[0],84,y+24,19,tint if complete or i == next else IVORY,-1,false,true)
+			app.draw_arc(marker,5,0,TAU,20,DUST,1.3,true)
+		app._txt(step[0],84,y+24,19,MINT if complete else IVORY,-1,false,true)
 		app._txt(note,197,y+23,15,MINT if complete else IVORY)
 		if step.size()>3 and step[3]!="": app._txt(step[3],197,y+45,14,DUST)
 		y += 63 if i < 2 else 47
 	UI.fade(app,Rect2(45,534,537,1),THREAD,Color(THREAD,0))
-	app._txt("可选调查",48,568,20,GOLD,-1,false,true)
-	app._txt("不影响首夜入夜条件",159,567,14,DUST)
-	var port := "已考证" if v.get("port_entrance",false) else ("调查中" if v.get("port",false) else "找老亨利")
-	var wolves := "已处理" if v.get("wolves",false) else ("追踪中" if v.get("trail",0) else "找罗恩")
-	var ghost := "已处理" if v.get("ghost",false) else ("可调查" if tomorrow else "次日开放")
-	app._txt("古港　" + port,49,602,16,IVORY)
-	app._txt("狼群　" + wolves,241,602,16,IVORY)
-	app._txt("磨坊幽灵　" + ghost,406,602,16,IVORY)
+	app._txt("村中见闻",48,568,20,GOLD,-1,false,true)
+	var reports := PackedStringArray()
+	if v.get("map_stage",0) > 0:
+		reports.append("古港已考证" if v.get("port_entrance",false) else "航海图调查中")
+	if v.get("wolf_offer",false):
+		reports.append("狼群已处理" if v.get("wolves",false) else "狼群迁徙")
+	if tomorrow:
+		reports.append("孩童事件已结束" if v.get("ghost",false) else ("糖果待交" if v.get("candy_due",false) else "磨坊里的幽灵"))
+	app._txt("　·　".join(reports) if not reports.is_empty() else "暂无记录",49,602,16,IVORY)
 	var known := PackedStringArray()
 	if v.GREY_KNOWS: known.append("格雷")
 	if v.MARTHA_KNOWS: known.append("玛莎")
@@ -191,7 +194,7 @@ static func _notes(c, recommendation: String) -> void:
 	app._txt("冒险约定　" + ("已约定" if v.ADVENTURE_PROMISE else "未约定"),454,641,15,DUST)
 
 
-static func _destinations(c, current: int, tracked: String, recommendation: String) -> void:
+static func _destinations(c, current: int, tracked: String) -> void:
 	var app = c.app
 	app._txt("目的地",920,112,24,IVORY,-1,false,true)
 	app._txt("追踪   "+_title(tracked),1034,110,16,MINT,205,true)
@@ -209,13 +212,12 @@ static func _destinations(c, current: int, tracked: String, recommendation: Stri
 		app._txt(_key(i),917,y,15,GOLD if unlocked else DUST,22,true)
 		app._txt(PLACES[i][1],958,y,18,IVORY if unlocked else DUST,-1,false,true)
 		if not unlocked:
-			app._txt("次日开放",1153,y,15,DUST)
+			app._txt("暂不可选",1153,y,15,DUST)
 			continue
-		if id == recommendation: app._txt("推荐",1108,y,14,GOLD)
 		if id == tracked: app._txt("追踪中",1171,y,14,MINT)
 		app.clicked["to_"+id] = rect
 	UI.fade(app,Rect2(893,601,344,1),Color(THREAD,0),THREAD)
-	app._txt(PLACES[current][2],876,637,16,IVORY,381,true)
+	app._txt(_description(c.v,PLACES[current]),874,637,15,IVORY,395,true)
 
 
 # X/Z project into the same paper space for roads, actors and the route.
@@ -286,16 +288,15 @@ static func _labels(stops: Dictionary) -> Dictionary:
 	return labels
 
 
-static func _route(app, points: PackedVector2Array, preview: bool) -> void:
+static func _route(app, points: PackedVector2Array) -> void:
 	for i in range(1,points.size()):
 		var a := _point(points[i-1])
 		var b := _point(points[i])
 		var length := a.distance_to(b)
 		if length < 1: continue
-		var ink := Color("915930") if preview else Color("3a458b")
+		var ink := Color("3a458b")
 		app.draw_line(a,b,Color("fffbf3"),8,true)
-		if preview: app.draw_dashed_line(a,b,ink,4,8)
-		else: app.draw_line(a,b,ink,5,true)
+		app.draw_line(a,b,ink,5,true)
 		var direction := (b-a)/length
 		var side := direction.orthogonal()*5
 		for j in range(28,int(length)-12,64):
@@ -303,19 +304,18 @@ static func _route(app, points: PackedVector2Array, preview: bool) -> void:
 			app.draw_colored_polygon(PackedVector2Array([p+direction*8,p-direction*4+side,p-direction*4-side]),ink)
 
 
-static func _map(c, current: int, tracked: String, recommendation: String) -> void:
+static func _map(c, current: int, tracked: String) -> void:
 	var app = c.app
 	var stops: Dictionary = c.STOPS
 	var labels := _labels(stops)
 	var player: Vector2 = _point(app.field.outdoor_point())
-	var goal := tracked if not tracked.is_empty() else recommendation
 	_roads(app)
 	_signs_on_map(app,stops)
 	for place in PLACES:
 		var id: String = place[0]
 		app.draw_line(_point(stops[id]),labels[id],Color("6b5739ce"),1.5,true)
-	if stops.has(goal):
-		_route(app,c.outdoor_route(goal),tracked.is_empty())
+	if stops.has(tracked):
+		_route(app,c.outdoor_route(tracked))
 	var mouse: Vector2 = app.get_local_mouse_position()
 	for i in PLACES.size():
 		var id: String = PLACES[i][0]
@@ -323,21 +323,21 @@ static func _map(c, current: int, tracked: String, recommendation: String) -> vo
 		var center: Vector2 = labels[id]
 		var pin := _point(stops[id])
 		var rect := Rect2(center-Vector2(54,17),Vector2(108,34))
-		var color := MINT if id == tracked else (GOLD if id == recommendation else IVORY)
+		var color := MINT if id == tracked else (IVORY if unlocked else DUST)
 		var selected := i == current or (unlocked and rect.has_point(mouse))
 		if selected:
 			UI.button(app,rect,true)
 		else:
 			UI.panel(app,rect,Color("10132aef") if unlocked else Color("484252cd"),color,false)
 		app._txt(_key(i),rect.position.x+5,center.y+6,15,color,18,true)
-		app._txt(PLACES[i][1] if unlocked else "次日开放",rect.position.x+23,center.y+6,16,color,80,true,true)
+		app._txt(PLACES[i][1],rect.position.x+23,center.y+6,16,color,80,true,true)
 		if unlocked: app.clicked["to_"+id] = rect
 		app.draw_circle(pin,8,INK)
 		UI.star(app,pin,6,color)
-	if stops.has(goal):
-		var target := _point(stops[goal])
+	if stops.has(tracked):
+		var target := _point(stops[tracked])
 		app.draw_arc(target,14,0,TAU,32,Color("443678"),2.5,true)
-		UI.star(app,labels[goal]+Vector2(46,-15),6,GOLD)
+		UI.star(app,labels[tracked]+Vector2(46,-15),6,GOLD)
 	app.draw_circle(player,10,INK)
 	app.draw_circle(player,7,Color("50ddf5"))
 	app.draw_circle(player,3,IVORY)
@@ -345,25 +345,22 @@ static func _map(c, current: int, tracked: String, recommendation: String) -> vo
 	UI.fade(app,Rect2(938,68,342,600),Color("11142a29"),Color("08071a3a"))
 	app._txt("当前位置",962,116,17,DUST)
 	app._txt(app.field.location_name(),962,151,23,IVORY,283,false,true)
-	app._txt("室内按门口标记" if not app.field.room.is_empty() else "东部路段已缩短显示",962,182,15,DUST)
+	app._txt("圆点标示所在房屋" if not app.field.room.is_empty() else "东部路段已缩短显示",962,182,15,DUST)
 	UI.rule(app,962,202,270,THREAD)
 	app._txt("正在追踪",962,241,17,DUST)
 	app._txt(_title(tracked),962,276,23,MINT,-1,false,true)
-	app._txt("推荐目标",962,324,17,DUST)
-	app._txt(_title(recommendation),962,360,22,GOLD,-1,false,true)
+	app._txt("当前选中",962,324,17,DUST)
+	app._txt(PLACES[current][1],962,360,22,GOLD,-1,false,true)
 	UI.rule(app,962,383,270,THREAD)
 	app._txt("地图标记",962,423,19,IVORY,-1,false,true)
 	app.draw_circle(Vector2(976,455),6,Color("50ddf5"))
 	app._txt("当前位置",1000,461,16,DUST)
 	app._diamond(Vector2(976,493),6,IVORY)
 	app._txt("门口或交谈地点",1000,499,16,DUST)
-	if tracked.is_empty():
-		app.draw_dashed_line(Vector2(964,531),Vector2(988,531),GOLD,4,5)
-	else:
-		app.draw_line(Vector2(964,531),Vector2(988,531),BLUE,4)
-	app._txt("棕色虚线为建议路线" if tracked.is_empty() else "蓝紫实线为追踪路线",1000,537,16,DUST)
-	app._txt("按 F 进出房屋，靠近人物交谈。",962,612,16,GOLD)
+	app.draw_line(Vector2(964,531),Vector2(988,531),BLUE,4)
+	app._txt("追踪路线",1000,537,16,DUST)
+	app._txt("F　进出房屋、交谈或调查",962,612,16,GOLD)
 	var place: Array = PLACES[current]
 	app._txt(place[1],42,636,23,IVORY,-1,false,true)
-	app._txt(place[2],182,635,17,DUST)
+	app._txt(_description(c.v,place),182,635,17,DUST)
 	app._txt("室内" if place[0] in INDOORS else "室外",808,635,17,GOLD,105,true)

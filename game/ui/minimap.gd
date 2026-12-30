@@ -86,7 +86,10 @@ static func _streets(app) -> void:
 		var p := _point(app.field.DOORS[id])
 		_label(app,ROOFS.get(id,"门"),p+Vector2(0,-23),12,LIGHT)
 	if app.chapter and app.chapter.free:
-		for id: String in ["farmer","henry","hunter","forest"]:
+		var sites: Array = ["farmer","henry","hunter","forest"]
+		if app.chapter.oath: sites = app.chapter.oath.destinations()
+		for id: String in sites:
+			if app.chapter.ROOMS.has(id): continue
 			var p := _point(app.chapter.STOPS[id])
 			app._diamond(p,4,INK)
 			app._diamond(p,2.6,LIGHT)
@@ -146,24 +149,11 @@ static func _trim(app, hint: String) -> void:
 		UI.star(app,curve[8],4,LIGHT)
 
 
-static func _bearing(delta: Vector2) -> String:
-	if absf(delta.x) > absf(delta.y): return "东" if delta.x > 0 else "西"
-	return "南" if delta.y > 0 else "北"
-
-
 static func direction(points: PackedVector2Array, inside: bool) -> String:
 	if points.is_empty(): return "J  手记　·　M  地图"
 	if points[0].distance_to(points[-1]) <= 2.2:
-		return "出口附近　·　F 离开" if inside and points[-1].distance_to(Vector2(0,3.55)) < .1 else "目标附近　·　靠近按 F"
-	var first := ""
-	for i in range(1,points.size()):
-		var d := points[i]-points[i-1]
-		if d.length() < .5: continue
-		var heading := _bearing(d)
-		if first.is_empty(): first = heading
-		elif heading != first: return "向%s行进　·　再向%s转" % [first,heading]
-	if first.is_empty(): first = _bearing(points[-1]-points[0])
-	return "沿路向%s　·　到达后按 F" % first
+		return "出口附近　·　F 离开" if inside and points[-1].distance_to(Vector2(0,3.55)) < .1 else "目标附近　·　F 互动"
+	return "金线　追踪路线"
 
 
 # Anchor the spacing at the far end, so the lights stay on the ground as the
@@ -224,4 +214,12 @@ static func paint(app) -> void:
 	app.draw_circle(player,7,Color("10314a"))
 	app.draw_circle(player,5.5,CYAN)
 	app.draw_circle(player,2.8,Color.WHITE)
-	_trim(app,direction(points,inside))
+	var hint := direction(points,inside)
+	if app.chapter and app.chapter.free and not inside and not points.is_empty():
+		var name: String = app.chapter.label(app.chapter.tracked)
+		if not name.is_empty():
+			var door: String = app.chapter.ROOMS.get(app.chapter.tracked,"")
+			if door != "" and f.nearby() == door: hint = name + "　·　F 进入"
+			elif app.chapter.nearby() == app.chapter.tracked: hint = name + "　·　F 互动"
+			else: hint = name + "　·　追踪中"
+	_trim(app,hint)

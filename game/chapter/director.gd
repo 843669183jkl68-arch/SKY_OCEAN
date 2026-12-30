@@ -2,6 +2,8 @@ extends RefCounted
 ## Chapter 1 scene 2. One queue entry is an original line, a prompt, or a
 ## transition. A skip drains only lines, never an unanswered choice.
 const Dialogue := preload("res://ui/dialogue.gd")
+const Talents := preload("res://talents.gd")
+const People := preload("res://field/people.gd")
 const UI := preload("res://ui/nautical.gd")
 const Journal := preload("res://chapter/journal.gd")
 const Retreat := preload("res://battle/retreat.gd")
@@ -11,7 +13,10 @@ const FOLIO_SCENES := {
 	"study":"henry", "hunt":"grove", "rift":"forest", "squad":"kids", "lesson":"hearth"
 }
 const Field := preload("res://field.gd")
+const Oath := preload("res://oath/director.gd")
+var oath: Oath
 const STOPS := {
+	"stable":Oath.Visitors.STABLE,"trail":Vector2(-23,36),"practice":Vector2(-22,18),"tower":Field.SITES.tower,
 	"mill":Field.DOORS.mill, "well":Field.SITES.well, "inn":Field.DOORS.inn,
 	"mar":Field.DOORS.apothecary, "gray":Field.DOORS.workshop, "farmer":Field.SITES.farmer,
 	"hunter":Field.SITES.hunter, "forest":Field.SITES.forest, "henry":Field.SITES.henry,
@@ -19,6 +24,7 @@ const STOPS := {
 }
 const ROOMS := {"mill":"mill","mar":"apothecary","gray":"workshop","inn":"inn","shop":"shop","home":"home","traveler":"inn"}
 var tracked := ""
+var quests := preload("res://ui/quests.gd").new()
 var visiting := ""
 var bedside: Array = []
 var cinematic := false
@@ -47,6 +53,9 @@ func _init(owner) -> void:
 	archive = JSON.parse_string(FileAccess.get_file_as_string("res://chapter/text.json"))
 
 func dispose() -> void:
+	if oath:
+		oath.visitors.dispose()
+		oath = null
 	queue.clear()
 	bedside.clear()
 	page.clear()
@@ -79,6 +88,16 @@ func advance(skip := false) -> void:
 			page.action.call()
 			if waiting: return
 			continue
+		if page.has("oath"):
+			if image != page.art:
+				image = page.art
+				since = app.clock
+			if page.has("labels"):
+				app._change("answer")
+				return
+			if skip: continue
+			app._change("story")
+			return
 		if page.has("labels"):
 			app._change("answer")
 			return
@@ -108,25 +127,37 @@ func advance(skip := false) -> void:
 	if not waiting:
 		if visiting != "" and (tracked == visiting or tracked == "" or ready()):
 			tracked = recommended()
+		var update := ""
+		if visiting != "": update = quests.after_visit(self,visiting)
 		visiting = ""
 		image = ""
 		app._change("walk")
+		if update != "": app._notice(update)
 
 func pick(i: int) -> void:
 	if not page.has("labels") or i<0 or i>=page.labels.size(): return
+	var decision := Dialogue.capture_choice(app,page.prompt,page.labels,i)
 	var callback: Callable = page.on_pick
+	var chosen: String = page.labels[i] if page.has("oath") else ""
 	page = {}
 	callback.call(i)
+	# Where the answer itself is a line of dialogue, the next page is the reply.
+	if chosen != "" and not queue.is_empty() and queue[0].get("who","") == "主角":
+		var spoken: String = queue[0].words
+		if chosen.ends_with(spoken) or chosen.ends_with("“"+spoken+"”"):
+			queue.pop_front()
 	advance()
+	Dialogue.resolve_choice(app,decision)
 
 func start() -> void:
 	app.stage = 6
 	app.field.set_stage(6)
 	app.field.after_wolf()
 	app._change("walk")
-	app._notice("战斗结束　·　靠近莉娅按 F 调查，向西前往石台")
+	app._notice("魔狼已倒下")
 
 func interact() -> bool:
+	if oath: return oath.visit()
 	var id := nearby()
 	if id.is_empty():
 		if free and app.field.room == "mill" and app.field.nearby() in ["mill1","mill2"]:
@@ -178,7 +209,11 @@ func _altar() -> void:
 	_examine()
 
 func _examine() -> void:
-	ask("布满藤蔓的石台",[archive["167"],archive["168"],archive["169"],archive["170"],archive["171"]],_read)
+	var labels := [archive["167"],archive["168"],archive["169"],archive["170"],archive["171"]]
+	for i in 2:
+		if Talents.known(Talents.hero(self), Talents.IDS[i]):
+			labels[i+1] += "  +%d" % Talents.BONUS
+	ask("布满藤蔓的石台",labels,_read)
 
 func _read(i: int) -> void:
 	match i:
@@ -186,13 +221,14 @@ func _read(i: int) -> void:
 			v.carving = true
 			lines("",[179,181,183,185,187])
 		1:
-			if app.seen.has("henry") or v.get("carving",false) or app.field.inspected.has("anchor"):
+			var clue: bool = app.seen.has("henry") or v.get("carving",false) or app.field.inspected.has("anchor")
+			if Talents.check(self, "ancient", clue):
 				v.HISTORY_DISCOVERY = 1
-				lines("历史　·　成功",[197,199,201,203])
+				lines("古代知识　·　通过",[197,199,201,203])
 				say("获得知识条目","古代港口")
 			else: lines("历史　·　未通过",[209,211])
 		2:
-			if app.harvested or v.get("coin",false) or v.get("loot",false):
+			if Talents.check(self, "arcane", app.harvested or v.get("coin",false) or v.get("loot",false)):
 				v.aether = true
 				lines("魔法　·　成功",[221,223,225,227])
 			else: extra("魔法　·　未通过",[601,603,605])
@@ -200,8 +236,8 @@ func _read(i: int) -> void:
 			v.coin = true
 			lines("莉娅",[235,237])
 		4:
-			v.observant = v.get("carving",false) or app.field.inspected.has("home2")
-			v.insight = v.get("aether",false) or v.HISTORY_DISCOVERY>0
+			v.observant = Talents.check(self,"observe",v.get("carving",false) or app.field.inspected.has("home2"))
+			v.insight = Talents.check(self,"insight",v.get("aether",false) or v.HISTORY_DISCOVERY>0,false)
 			say("天潮",archive["255"]+archive["257"]+archive["259"],"altar")
 			lines("莉娅",[265])
 			say("",archive["267"]+archive["269"])
@@ -216,6 +252,7 @@ func _read(i: int) -> void:
 	_examine()
 
 func _retreat() -> void:
+	People.meet(app,"guardian")
 	waiting = true
 	app._change("retreat")
 	app.audio.switch_to("battle")
@@ -256,6 +293,8 @@ func page_action(i: int) -> String:
 	return "取出随身旧剑，挡在莉娅身前。" if not app.weapon and i==0 else archive[str(430+i)]
 
 func free_village() -> void:
+	# The party has heard his name and accepted the errand by this point.
+	People.meet(app,"mill")
 	free = true
 	cinematic = true
 	v.silver = 15
@@ -277,6 +316,7 @@ func ready() -> bool:
 	return v.get("medicine",false) and v.get("meal",false) and v.get("water",false) and v.get("report",false) and v.MILL_REPAIRED>0
 
 func nearby() -> String:
+	if oath: return oath.nearby()
 	if app.field.room != "":
 		var resident: String = app.field.nearby()
 		if free and resident in ["gray","mill","mar","inn"]: return resident
@@ -289,6 +329,7 @@ func nearby() -> String:
 	var id := ""
 	var radius := 2.3
 	for site: String in STOPS:
+		if site in ["stable","trail","practice","tower"]: continue
 		if ROOMS.has(site): continue
 		if site=="kids" and not v.get("tomorrow",false): continue
 		var d := p.distance_to(STOPS[site])
@@ -300,6 +341,7 @@ func nearby() -> String:
 	return id
 
 func label(id: String) -> String:
+	if oath: return oath.label(id)
 	if id=="altar": return "调查古代石台"
 	if id=="wolf_drop": return "调查魔狼与结晶"
 	for p in Journal.PLACES:
@@ -333,15 +375,19 @@ func route() -> PackedVector2Array:
 	return PackedVector2Array([f._position(),goal])
 
 func goal() -> String:
-	if not free: return "向西调查石台　·　魔狼旁可拾取碎屑"
-	if not STOPS.has(tracked): return "按 J 查看筹备事项，M 选择目的地"
+	var task_goal: String = quests.goal(self)
+	if not task_goal.is_empty(): return task_goal
+	if oath: return oath.goal()
+	if not free:
+		if not v.get("talked",false): return "塔门前　·　查看魔狼身上的结晶"
+		return "旧灯塔　·　沿着蓝光调查石台"
+	if not STOPS.has(tracked): return "磨坊里的客人"
 	var room: String = app.field.room
 	var house: String = ROOMS.get(tracked,"")
 	var task: String = {"mar":"备止血药","inn":"备晚餐","well":"取饮水","gray":"汇报并借工具",
 		"mill":"入夜交谈" if ready() else "修缮与照护","kids":"磨坊里的幽灵","shop":"补给","traveler":"交谈"}.get(tracked,"前往")
-	if room != "" and room != house: return "先离开这里　·　前往" + label(tracked)
-	if room == "" and house != "": return task + "　·　进入" + Field.ROOM_NAMES[house]
-	return task + "　·　" + label(tracked) + "　 F 互动"
+	if room == "" and house != "": return task + "　·　" + Field.ROOM_NAMES[house]
+	return task + "　·　" + label(tracked)
 
 func speaker(who: String) -> Node3D:
 	var id: String = {"格雷":"gray","玛莎":"mar","贝莎":"inn","罗恩":"hunter","猎人罗恩":"hunter",
@@ -354,6 +400,7 @@ func speaker(who: String) -> Node3D:
 func _visit(id: String) -> void:
 	waiting = false
 	visiting = id
+	quests.before_visit(self,id)
 	image = ""
 	if id == "mill":
 		if not bedside.is_empty():
@@ -401,6 +448,12 @@ func ending() -> void:
 	app.audio.play_fx("whale")
 	app._change("ending")
 
+func begin_oath() -> void:
+	if oath: return
+	gallery.clear()
+	oath = Oath.new(app)
+	oath.begin()
+
 func tomorrow() -> void:
 	v.tomorrow = true
 	cinematic = false
@@ -416,14 +469,20 @@ func visit_stop(id: String) -> void:
 	if id=="kids" and not v.get("tomorrow",false):
 		app._notice("次日开放")
 		return
+	quests.clear_tracking()
 	tracked = id
 	image = ""
 	waiting = false
 	app._change("walk")
-	app._notice("追踪　·　" + label(id) + "　　跟随金线，到达后按 F")
+	app._notice("追踪　·　" + label(id))
 
 func _art(key: String) -> Texture2D:
 	if gallery.has(key): return gallery[key]
+	if oath:
+		var path := "res://art/oath/"+key+".jpg"
+		if ResourceLoader.exists(path):
+			gallery[key] = load(path)
+			return gallery[key]
 	if FOLIO_SCENES.has(key):
 		var scene := UI.folio(key)
 		if scene: return scene
@@ -443,7 +502,7 @@ func paint() -> void:
 		var width := maxf(1280.0/size.x,720.0/size.y)
 		var dims := size*width
 		app.draw_texture_rect(pic,Rect2((Vector2(1280,720)-dims)*0.5,dims),false)
-		Cinema.paint(app,image,page.get("who",""),page.get("words",""),app.clock-since)
+		if not oath: Cinema.paint(app,image,page.get("who",""),page.get("words",""),app.clock-since)
 	if app.mode == "answer":
 		Dialogue.choices(app,page.prompt,page.labels,app.cursor)
 	else:
@@ -453,6 +512,12 @@ func paint() -> void:
 		Dialogue.paint(app,who,page.words,index,speaker(page.who) if image.is_empty() else null)
 
 func paint_route() -> void:
+	if app.mode == "quest":
+		quests.paint(self)
+		return
+	if oath:
+		oath.ledger.paint(oath,app.mode=="map")
+		return
 	if free:
 		Journal.paint(self,app.mode=="map")
 		return
@@ -470,17 +535,23 @@ func paint_route() -> void:
 	app._txt(goal(),0,504,20,app.AQUA,1280,true)
 	app._txt("Esc　返回",0,624,17,app.TEXT,1280,true)
 
-func focus_stop() -> void:
+func focus_stop(target := "") -> void:
+	if target.is_empty(): target = tracked
+	if oath:
+		app.cursor = maxi(0,oath.destinations().find(target))
+		return
 	for i in Journal.PLACES.size():
-		if Journal.PLACES[i][0] == tracked:
+		if Journal.PLACES[i][0] == target:
 			app.cursor = i
 			return
 
 func handle(event: InputEvent) -> bool:
 	var state: String = app.mode
-	if state=="retreat": return true
+	if quests.handle(self,event): return true
+	if state in ["retreat","drill"]: return true
 	var routes := state in ["quest","map"]
-	if not routes and state not in ["answer","story","ending"]: return false
+	if routes and oath: return oath.ledger.handle(oath,event)
+	if not routes and state not in ["answer","story","ending","oath_end"]: return false
 	var k := 0
 	if event is InputEventKey and event.pressed and not event.echo: k = event.keycode
 	if event is InputEventMouseMotion or (event is InputEventMouseButton and event.pressed):
@@ -492,6 +563,7 @@ func handle(event: InputEvent) -> bool:
 					app.cursor = key
 					if click: pick(key)
 				elif click and key=="next_day": tomorrow()
+				elif click and key=="oath": begin_oath()
 				elif click and key=="return_title": app._reset()
 				elif click and str(key).begins_with("to_"): visit_stop(str(key).trim_prefix("to_"))
 				return true
@@ -523,5 +595,8 @@ func handle(event: InputEvent) -> bool:
 			elif confirm: visit_stop(Journal.PLACES[app.cursor][0])
 	elif state=="ending":
 		if k==KEY_T and not v.get("tomorrow",false): tomorrow()
-		elif confirm or k==KEY_ESCAPE: app._reset()
+		elif k==KEY_O or confirm: begin_oath()
+		elif k==KEY_ESCAPE: app._reset()
+	elif state=="oath_end":
+		if confirm or k==KEY_ESCAPE: app._reset()
 	return true

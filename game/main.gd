@@ -11,6 +11,7 @@ const Field := preload("res://field.gd")
 const Battle := preload("res://battle.gd")
 const Sound := preload("res://audio.gd")
 const Actors := preload("res://actors.gd")
+const People := preload("res://field/people.gd")
 const INK := Color("0a2130f6")
 const LINE := Color("b59c68")
 const TEXT := Color("fff6df")
@@ -49,7 +50,7 @@ const READINGS := {
 	"workshop2":"铁砧边缘有六道深浅不一的凿痕。每熬过一年练习，格雷就准你在这儿留下一道。",
 	"workshop3":"剑架最底下一排挂着一柄小木剑，握柄已经磨得发亮。你一只手就能把它握住了。",
 	"apothecary1":"月露草的叶片入夜便会凝结露水。剪下最底下两片叶子以上的部分，留下根，过些日子还会长出来。",
-	"apothecary2":"一株月露草就能磨出一剂回复药水。还没有材料，去东村口外的石头边找找吧。",
+	"apothecary2":"研钵里还留着淡淡的草香。一株月露草能磨出一剂回复药水。",
 	"apothecary3":"标着「出门带上」的那一格已经空了。"
 }
 const REPLIES := {
@@ -57,6 +58,9 @@ const REPLIES := {
 	-8:[["那就交给我保护你吧。",654],["你是不是早就打算跟着来了？",657]]
 }
 var growth := preload("res://growth.gd").new()
+var people := People.new()
+var creator := preload("res://ui/creator.gd").new()
+var talent_book := preload("res://ui/talent_book.gd").new()
 var inventory := preload("res://inventory.gd").new()
 var naming := LineEdit.new()
 var reading := ""
@@ -127,7 +131,10 @@ func _toggle_display() -> void:
 	queue_redraw()
 
 
+var closing := false
+
 func _ready() -> void:
+	get_tree().auto_accept_quit = false
 	_fit_screen()
 	var ui := SystemFont.new()
 	ui.font_names = PackedStringArray(["Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC","SimHei"])
@@ -165,13 +172,36 @@ func _ready() -> void:
 	_reset()
 
 func _name_ok(value:String) -> void:
+	if mode=="create":
+		naming.release_focus()
+		creator.focus = 6
+		return
 	party.heroes[0].name = value.strip_edges().left(6) if not value.strip_edges().is_empty() else "主角"
 	_change("title")
+
+func open_talents() -> void:
+	if mode=="growth" and growth.confirming: return
+	if mode in ["walk","growth"]: talent_book.open(self)
 
 func _exit_tree() -> void:
 	if chapter: chapter.dispose()
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_inside_tree():
+		_quit_game()
+
+func _quit_game() -> void:
+	if closing: return
+	closing = true
+	var tree := get_tree()
+	audio.shutdown()
+	# Allow the audio mixer to release active WAV playbacks before teardown.
+	if DisplayServer.get_name() != "headless":
+		await tree.create_timer(0.12,true,false,true).timeout
+	tree.quit()
+
 func _reset() -> void:
+	Actors.look = {}
 	if chapter:
 		chapter.dispose()
 		chapter = null
@@ -197,7 +227,8 @@ func _reset() -> void:
 
 func _change(value: String) -> void:
 	mode = value
-	naming.visible = mode=="name"
+	naming.visible = mode in ["name","create"]
+	if mode=="people": people.open(self)
 	if mode=="bag": inventory.open(self)
 	if mode=="growth": growth.open(self)
 	clicked.clear()
@@ -208,7 +239,7 @@ func _change(value: String) -> void:
 	if field:
 		if field.scenery_only: field.scenery_only = false
 		field.active = (mode == "walk")
-		field.visible = mode not in ["battle","retreat","title","ending","lost"]
+		field.visible = mode not in ["battle","retreat","drill","title","ending","oath_end","lost"]
 	queue_redraw()
 
 func _start() -> void:
@@ -327,25 +358,33 @@ func _buy(index: int) -> void:
 	chapter.say("杂货店","获得%s ×1　·　剩余 %d 铜币" % [["面包","回复药水","魔力药水"][index],party.coins])
 
 
+func _ambient_allowed(id: String) -> bool:
+	# The search has its own villagers. Old chapter events must stay closed,
+	# including the mill doorway, whose resident shares its interaction ID.
+	if not chapter or not chapter.oath: return true
+	return id in ["exit","shop2"] or READINGS.has(id) or (field.room.is_empty() and Field.DOORS.has(id))
+
+
 func _interact() -> void:
+	People.observe(self,field.nearby(),chapter.nearby() if chapter else "")
 	if chapter and chapter.interact(): return
 	if chapter and not chapter.free: return
 	var id := field.nearby()
-	if id.is_empty():
+	if id.is_empty() or not _ambient_allowed(id):
 		return
 	if id in ["mar","inn"] and field.room != "":
-		_notice("药师玛莎　·　研钵可调制药水" if id == "mar" else "酒馆贝莎　·　冒险者在餐桌旁")
+		_notice("风车街药房　·　玛莎" if id == "mar" else "井边酒馆　·　贝莎")
 		return
 	if id == "shop2":
 		if not chapter:
-			_notice("击败魔狼回村后可用战斗获得的铜币购买补给")
+			_notice("杂货店　·　暂未营业")
 			return
 		chapter.ask("杂货店　·　持有 %d 铜币" % party.coins,["面包　2 铜币","回复药水　4 铜币","魔力药水　5 铜币","离开"],_buy)
 		chapter.advance()
 		return
 	if id=="exit" or Field.DOORS.has(id):
 		field.use_door(id)
-		if id == "shop": _notice("旅行商人　·　交谈听见闻，靠近柜台的秤按 F 购买补给")
+		if id == "shop": _notice("井西　·　杂货店")
 		audio.play_fx("guard")
 		return
 	if READINGS.has(id):
@@ -363,7 +402,7 @@ func _interact() -> void:
 				_talk(GRAY,"gift")
 			else: _talk([5810],"walk")
 		"gate":
-			if stage == 0: _notice("先回到村内，格雷还在铁匠铺等你。")
+			if stage == 0: _notice("格雷还在铁匠铺等你。")
 			else: _talk(GATE,"join")
 		"herb":
 			harvested = true
@@ -371,8 +410,10 @@ func _interact() -> void:
 			party.grass += 2
 			audio.play_fx("heal")
 			_talk([725,727,729],"walk")
-			_notice("月露草 ×2    ·    按 B 可制成回复药水")
-		"ruin": _talk([737,739,741,742,744,746,748],"arch")
+			_notice("月露草 ×2")
+		"ruin":
+			reading = "石拱门旁，一只巨大的船锚半埋在土里。"
+			_talk([-9,737,739,741,742,744,746,748],"arch")
 		"slime": _talk([-6,770,772,774,775,781,783],"first")
 		"tower": _talk([868,870,872,877,878,-4,887,889,897],"tower","tower")
 		"wolf": _talk([-5,912,914,920,922,928],"elite")
@@ -386,6 +427,7 @@ func _equip(id: int) -> void:
 	weapon = id
 
 func _battle(which: int) -> void:
+	People.meet(self,["","slime","wolf","wolves","tusk"][which])
 	encounter = which
 	checkpoint = party.duplicate(true)
 	_change("battle")
@@ -396,6 +438,8 @@ func _battle(which: int) -> void:
 	battle.begin(which,party)
 
 func _finish_battle(won: bool) -> void:
+	var used: bool = battle.art_used
+	var effective: bool = battle.art_effective
 	battle.queue_free()
 	battle = null
 	audio.switch_to("village")
@@ -404,6 +448,10 @@ func _finish_battle(won: bool) -> void:
 		field.set_stage(stage)
 		_change("lost")
 		return
+	if encounter == 4:
+		chapter.oath.won(used,effective)
+		return
+	if weapon==2: party.used_refined = true
 	if encounter == 3:
 		chapter.hunt_result()
 		return
@@ -429,7 +477,7 @@ func _finish_battle(won: bool) -> void:
 	stage = 4
 	_change("loot")
 
-func _begin_chapter(preview := false) -> void:
+func _begin_chapter(preview := false, morning := false) -> void:
 	if preview:
 		field = Field.new()
 		add_child(field)
@@ -445,15 +493,22 @@ func _begin_chapter(preview := false) -> void:
 		party.coins=12
 		party.gel=3
 		party.shards=1
+		party.used_refined=true
 		trained=true
 	chapter=Director.new(self)
-	chapter.start()
+	chapter.quests.preview = preview
+	if morning:
+		chapter.v.merge({"medicine":true,"meal":true,"water":true,"tools":true,"report":true,
+			"lock":true,"cautious":true,"dish":"酒馆晚餐","MILL_REPAIRED":1},true)
+		for id in ["gray","slime","wolf","guardian","mill"]: People.meet(self,id)
+		chapter.begin_oath()
+	else: chapter.start()
 
 func _confirm() -> void:
 	match mode:
 		"title":
 			match cursor:
-				0: _start()
+				0: creator.open(self,false)
 				1: _change("help_title")
 				2:
 					_change("name")
@@ -461,12 +516,14 @@ func _confirm() -> void:
 					get_viewport().set_input_as_handled()
 					naming.grab_focus()
 					naming.select_all()
-				3: get_tree().quit()
+				3: _quit_game()
 		"choice":
 			var reply: Array = REPLIES[line_id][cursor]
+			var decision := Dialogue.capture_choice(self,"你的回答",[reply[0]],0)
 			lines = reply.slice(1) + lines
 			_change("talk")
 			_advance()
+			Dialogue.resolve_choice(self,decision)
 		"talk": _advance()
 		"walk": _interact()
 		"guide","help","map","quest": _change("walk")
@@ -476,7 +533,7 @@ func _confirm() -> void:
 			if wounded: follow.append_array([827,829,831,838,840,842,844])
 			_talk(follow,"walk")
 		"lost": _battle(encounter)
-		"ending": _reset()
+		"ending": chapter.begin_oath()
 		"pause":
 			match cursor:
 				0: _change("walk")
@@ -484,6 +541,7 @@ func _confirm() -> void:
 				2: _reset()
 
 func _input(event: InputEvent) -> void:
+	if closing: return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F11 or (event.alt_pressed and event.keycode in [KEY_ENTER, KEY_KP_ENTER]):
 			_toggle_display()
@@ -492,8 +550,17 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
 		audio.toggle()
 		return
-	if mode == "battle": return
+	if mode in ["battle","drill"]: return
 	if chapter and chapter.handle(event): return
+	if mode=="create":
+		creator.input_event(self,event)
+		return
+	if mode=="people":
+		people.input_event(self,event)
+		return
+	if mode=="talents":
+		talent_book.input_event(self,event)
+		return
 	if mode=="name":
 		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE: _change("title")
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -504,6 +571,9 @@ func _input(event: InputEvent) -> void:
 		inventory.input_event(self,event)
 		return
 	if mode=="growth":
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_K:
+			open_talents()
+			return
 		growth.input_event(self,event)
 		return
 	if event is InputEventMouseMotion:
@@ -520,12 +590,18 @@ func _input(event: InputEvent) -> void:
 					_confirm()
 				else: _shortcut(key)
 				return
-		if mode not in ["bag","title","pause","walk"]: _confirm()
+		if mode not in ["bag","title","pause","walk","choice"]: _confirm()
 		return
 	if not (event is InputEventKey and event.pressed and not event.echo): return
 	var k: int = event.keycode
+	if mode=="title" and k==KEY_O:
+		creator.open(self,true,true)
+		return
 	if mode=="title" and k==KEY_N:
-		_begin_chapter(true)
+		creator.open(self,true)
+		return
+	if mode=="walk" and k in [KEY_K,KEY_P,KEY_L]:
+		_shortcut({KEY_K:"talents",KEY_P:"people",KEY_L:"skills"}[k])
 		return
 	if mode=="choice":
 		var count: int = REPLIES[line_id].size()
@@ -559,7 +635,11 @@ func _input(event: InputEvent) -> void:
 		elif k in [KEY_ENTER,KEY_KP_ENTER,KEY_F,KEY_SPACE,KEY_J]: _advance()
 		return
 	if k == KEY_ESCAPE:
-		if mode == "walk": _change("pause")
+		if mode=="lost" and encounter==4:
+			chapter.v.search_departed = false
+			chapter.oath.act_index = 20
+			chapter.oath.roam()
+		elif mode == "walk": _change("pause")
 		elif mode in ["pause","guide","map","bag","quest","help","lost"]: _change("walk")
 		elif mode == "help_title": _change("title")
 		return
@@ -580,7 +660,12 @@ func _input(event: InputEvent) -> void:
 
 func _shortcut(id: String) -> void:
 	audio.play_fx("click")
-	if id=="chapter": _begin_chapter(true)
+	if id=="chapter": creator.open(self,true)
+	elif id=="oath": creator.open(self,true,true)
+	elif id=="talents": open_talents()
+	elif id=="skills":
+		_change("growth")
+		growth.learning = true
 	elif id == "fullscreen": _toggle_display()
 	elif id == "interact": _interact()
 	else: _change("walk" if mode == id else id)
@@ -590,6 +675,8 @@ func _process(delta: float) -> void:
 	clock += delta
 	flash -= delta
 	if mode == "battle": return
+	if chapter and chapter.oath and chapter.oath.act_index==20:
+		chapter.oath.visitors.sync(self)
 	if mode=="story" and auto_read and age > maxf(2.6,chapter.page.words.length()*0.135): chapter.advance()
 	if mode=="walk" and stage==2 and field.room=="" and not field.scenery_only:
 		var x: float = field._position().x
@@ -648,13 +735,6 @@ func _picture(id: String) -> void:
 	var size_up := 7.0*(1.0-cos(clock*0.23))
 	draw_texture_rect(art[id],SCREEN.grow(size_up),false)
 
-func _expression(id: int) -> int:
-	match id:
-		229,238,248,252,277,281,295,300,377,452,456,465,486,500,547,563,565,627,654,657,663,737,744,748,806,840,844,870: return 0
-		246,261,287,291,306,403,454,461,463,467,468,489,491,495,496,514,553,554,559,580,646,701,772,774,775,781,827,831,877,878,889,897,914,920,922,928: return 1
-		228,243,257,394,541,545,621,642,699,800,838,842,872,887,912: return 2
-	return -1
-
 func _motifs() -> void:
 	for i in 32:
 		var x := fposmod(i*219.0+10.0*sin(i+clock*0.45),1280.0)
@@ -687,12 +767,13 @@ func _title() -> void:
 			UI.star(self,Vector2(53,r.get_center().y),8,GOLD)
 			draw_line(r.position,r.position+Vector2(r.size.x,0),GOLD)
 		draw_string(title_font,Vector2(74,r.position.y+29),items[i],HORIZONTAL_ALIGNMENT_LEFT,-1,21,TEXT if cursor==i else ink)
-	var shortcut := Rect2(38,568,332,44)
-	clicked.chapter = shortcut
-	UI.fade(self,shortcut,Color("402b39ef"),Color("5a3f4bdb"))
-	_txt("N　从魔狼战后开始　·　第六幕",38,596,17,GOLD if shortcut.has_point(get_local_mouse_position()) else TEXT,332,true,true)
+	for i in 2:
+		var shortcut := Rect2(38,552+i*45,332,39)
+		clicked[["chapter","oath"][i]] = shortcut
+		UI.fade(self,shortcut,Color("402b39ef"),Color("5a3f4bdb"))
+		_txt(["N　魔狼战后　·　第六幕","O　剑与誓言　·　第十五幕"][i],38,shortcut.position.y+26,17,GOLD if shortcut.has_point(get_local_mouse_position()) else TEXT,332,true,true)
 	UI.fade(self,Rect2(0,639,1280,81),Color("17162800"),Color("161526ef"),true)
-	_txt("白帆村    /    序章体验版   v0.8",44,697,15,TEXT)
+	_txt("白帆村    /    序章体验版   v"+str(ProjectSettings.get_setting("application/config/version")),44,697,15,TEXT)
 	_txt("↑ ↓   选择      Enter   确认",1012,697,16,TEXT,238,true)
 	_display_button()
 
@@ -707,28 +788,35 @@ func _hud() -> void:
 	Mini.paint(self)
 	UI.fade(self,Rect2(0,0,520,128),Color("031525ec"),Color("071b2e00"))
 	UI.crest(self,Vector2(56,54),63)
-	_txt((("磨坊里的幽灵" if chapter.v.get("tomorrow",false) else "磨坊里的客人") if chapter.free else "老灯塔的麻烦") if chapter else ("室内调查" if inside else QUEST[mini(stage,1)]),100,49,24,GOLD,-1,false,true)
+	var heading: String = "室内调查" if inside else QUEST[mini(stage,1)]
+	if chapter:
+		heading = ("磨坊里的幽灵" if chapter.v.get("tomorrow",false) else "磨坊里的客人") if chapter.free else "老灯塔的麻烦"
+		if chapter.oath: heading = "苍鹫的目光"
+		elif not chapter.quests.heading().is_empty(): heading = chapter.quests.heading()
+	_txt(heading,100,49,24,GOLD,-1,false,true)
 	UI.fade(self,Rect2(100,58,248,1),LINE,Color(LINE,0))
-	_txt(chapter.goal() if chapter else ("靠近光点调查，从南侧离开" if inside else GOAL[stage]),100,84,18,TEXT)
+	_txt(chapter.goal() if chapter else (Field.ROOM_NAMES[field.room] if inside else GOAL[stage]),100,84,18,TEXT)
 	_txt(field.target_direction(),40,109,22,GOLD,32,true)
 	UI.fade(self,Rect2(0,603,1280,117),Color("03132200"),Color("041524ef"),true)
-	for i in 5:
+	for i in 8:
 		var x := 28+i*99
-		var id: String = ["bag","growth","map","quest","help"][i]
+		var id: String = ["bag","growth","map","quest","help","skills","talents","people"][i]
 		var rect := Rect2(x,646,96,56)
 		clicked[id] = rect
 		var hover := rect.has_point(get_local_mouse_position())
-		_keycap(Vector2(x+17,674),["B","C","M","J","F1"][i],hover)
-		_txt(["背包","养成","地图","任务","帮助"][i],x+41,681,17,GOLD if hover else TEXT)
+		_keycap(Vector2(x+17,674),["B","C","M","J","F1","L","K","P"][i],hover)
+		_txt(["背包","养成","地图","任务","帮助","技能","专长","人物"][i],x+41,681,17,GOLD if hover else TEXT)
 	_txt("Shift  奔跑      Tab  换人      Q / E  远近",912,681,16,Color("f5f0de"),342,true)
 	var near := field.nearby()
+	var site := ""
 	var action: String = NAMES.get(near,"")
 	if inside and near == "inn": action = "酒馆贝莎"
-	if chapter and field.room == "mill" and near in ["mill1","mill2"]: action = "修缮、调药与做饭"
+	if chapter and not chapter.oath and field.room == "mill" and near in ["mill1","mill2"]: action = "修缮、调药与做饭"
 	if chapter:
-		var site := chapter.nearby()
-		if site!="" or not chapter.free: action = "照护莱因哈特" if site=="mill" else chapter.label(site)
-	if not action.is_empty():
+		site = chapter.nearby()
+		if site!="" or not chapter.free: action = "照护莱因哈特" if site=="mill" and not chapter.oath else chapter.label(site)
+		elif not _ambient_allowed(near): action = ""
+	if not action.is_empty() and not People.paint(self,near,site):
 		var w := maxf(192,font.get_string_size(action,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x+103)
 		var rect := Rect2(640-w*.5,571,w,48)
 		clicked["interact"]=rect
@@ -739,9 +827,6 @@ func _hud() -> void:
 	if stage>=1 and not trained and not chapter:
 		UI.fade(self,Rect2(0,126,362,37),Color("052435e5"),Color("06223800"))
 		_txt("装备练习   ·   按 B 操作武器栏",38,151,16,AQUA)
-	if stage==2 and not harvested and not inside and field._position().x>=38:
-		UI.fade(self,Rect2(908,238,372,38),Color("05243500"),Color("062238e9"))
-		_txt("路旁的月露草   ·   靠近后按 F 采集",943,264,16,AQUA,315,true)
 
 func _dialog() -> void:
 	if line_id == 725 and age < 1.25: return
@@ -791,7 +876,7 @@ func _help() -> void:
 			_txt(row[0],x+44,y,18,AQUA)
 			_txt(row[1],x+226,y,19,TEXT)
 			if i<6: draw_line(Vector2(x+42,y+16),Vector2(x+524,y+16),Color("b6c6dd24"))
-	_txt("F11 或 Alt + Enter 切换全屏     ·     回到标题会清除本次进度",0,639,19,GOLD,1280,true)
+	_txt("L  技能学习      K  冒险专长      P  人物册      F11  全屏      ·      回到标题会清除进度",0,639,18,GOLD,1280,true)
 	_txt("空格 / 点击   返回",0,689,17,SOFT,1280,true)
 
 func _name_page() -> void:
@@ -869,6 +954,7 @@ func _message() -> void:
 	var rows:Array
 	if mode=="guide": rows=TUTORIAL[stage]
 	elif mode=="lost": rows=["队伍倒下了","重试将恢复这场战斗之前的生命、魔力与药水。","按 Esc 回到战斗前的场景。"]
+	if mode=="lost" and encounter==4: rows=["林间的突袭者","没能守住林道。","Enter　重试　　　　Esc　返回林道"]
 
 	_txt(rows[0],143,287,31,GOLD,994,true,true)
 	UI.rule(self,269,312,742)
@@ -882,24 +968,27 @@ func _ending() -> void:
 	draw_rect(SCREEN,Color("031123b8"))
 	_motifs()
 	UI.crest(self,Vector2(640,130),120)
-	_txt("苍 穹 之 下    /    序 章 第一阶段结束",0,229,21,GOLD,1280,true)
+	_txt("苍 穹 之 下    /    序 章 第十四幕",0,229,21,GOLD,1280,true)
 	_txt("不速之客",0,320,56,TEXT,1280,true,true)
 	UI.rule(self,357,359,566)
 	_txt(chapter.archive["2200"],0,415,20,TEXT,1280,true,true)
 	_txt(chapter.archive["2202"],0,452,20,TEXT,1280,true,true)
 	_txt("志向　"+str(chapter.v.PLAYER_IDEAL)+"       ·       导师　莱因哈特",0,525,18,AQUA,1280,true)
-	for i in 2:
-		if i==0 and chapter.v.get("tomorrow",false): continue
-		var r:=Rect2(337+316*i,588,290,49)
-		clicked[["next_day","return_title"][i]]=r
+	for i in 3:
+		if i==1 and chapter.v.get("tomorrow",false): continue
+		var r:=Rect2(179+316*i,588,290,49)
+		clicked[["oath","next_day","return_title"][i]]=r
 		UI.button(self,r,r.has_point(get_local_mouse_position()))
-		_txt(["T　次日支线 · 磨坊里的幽灵","Enter　返回标题"][i],r.position.x,619,18,TEXT,290,true)
+		_txt(["Enter　继续 · 剑与誓言","T　次日支线 · 磨坊里的幽灵","Esc　返回标题"][i],r.position.x,619,18,TEXT,290,true)
 
 func _draw() -> void:
 	clicked.clear()
 	if mode=="walk" and field.scenery_only: return
 	match mode:
 		"title": _title()
+		"create": creator.paint(self)
+		"talents": talent_book.paint(self)
+		"people": people.paint_book(self)
 		"walk": _hud()
 		"talk": _dialog()
 		"bag": inventory.paint(self)
@@ -915,6 +1004,7 @@ func _draw() -> void:
 		"help","help_title": _help()
 		"guide","loot","lost": _message()
 		"ending": _ending()
+		"oath_end": chapter.oath.end_page()
 	if flash>0 and not note.is_empty():
 		var w := minf(740,font.get_string_size(note,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+94)
 		var y := 143 if mode=="walk" else 40

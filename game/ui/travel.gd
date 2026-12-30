@@ -133,9 +133,9 @@ static func map_page(app) -> void:
 	app.draw_circle(player, 9, INK)
 	app.draw_circle(player, 6, MINT)
 	UI.panel(app,Rect2(890,377,342,116),Color("12152aed"),Color("c0ad89d4"),false)
-	app._txt("路线指引",915,413,19,GOLD,-1,false,true)
-	app._txt("先从南侧出口离开房间" if inside else Mini.direction(points,false),915,446,17,IVORY)
-	app._txt("图上标记为房屋入口" if inside else "东村口以东缩短显示",915,475,15,DUST)
+	app._txt("追踪地点",915,413,19,GOLD,-1,false,true)
+	app._txt(LABELS[goal][0],915,446,17,IVORY)
+	app._txt("圆点标示所在房屋" if inside else "东村口以东缩短显示",915,475,15,DUST)
 	app._txt("当前位置", 62, 607, 17, DUST)
 	app._txt(app.field.location_name(), 62, 646, 25, MINT, -1, false, true)
 	app._txt("主线目标", 503, 607, 17, DUST)
@@ -145,23 +145,19 @@ static func map_page(app) -> void:
 
 static func _route(app) -> void:
 	var stage: int = app.stage
-	var top := 526.0 if stage == 0 else 319.0
+	var top := minf(526, 319 + (app.GOAL.size() - stage - 1) * 49)
 	# The map remains intact behind the heading; only the task list is shaded.
 	UI.fade(app, Rect2(0,top-182,800,160), Color("0a0a1800"), Color("0b0a1b94"),true)
 	UI.fade(app, Rect2(0,top-22,800,690-top), Color("0b0a1b94"), Color("0b0a1bd9"),true)
 	app._txt(app.QUEST[mini(stage, 1)], 82, top-97, 32, IVORY, -1, false, true)
 	app._txt(app.field.location_name(), 84, top-63, 18, MINT)
-	var inside: bool = not app.field.room.is_empty()
-	var hint := "从南侧出口离开房间" if inside else Mini.direction(Mini.path(app),false)
-	app._txt(hint,385,top-63,16,IVORY,350,true)
 	app._txt("主线行程", 79, top, 24, GOLD, -1, false, true)
-	app._txt("已完成  %d / %d" % [stage, app.GOAL.size()], 582, top, 17, DUST, 160, true)
+	app._txt("已完成  %d 项" % stage, 582, top, 17, DUST, 160, true)
 	UI.rule(app, 80, top + 17, 659, THREAD)
-	var count: int = 1 if stage == 0 else app.GOAL.size()
-	for i in count:
+	for i in range(stage + 1):
 		var y := top + 58 + i * 49
-		var color := GOLD if i == stage else (MINT if i < stage else DUST)
-		var status := "进行中" if i == stage else ("已完成" if i < stage else "待进行")
+		var color := GOLD if i == stage else MINT
+		var status := "进行中" if i == stage else "已完成"
 		if i == stage:
 			UI.button(app, Rect2(69, y - 30, 671, 43), true)
 		app._diamond(Vector2(92, y - 6), 7 if i == stage else 4, color)
@@ -210,11 +206,16 @@ static func journal(app) -> void:
 	_record(app, "室外调查", 269, outdoor, app.READINGS.size() - room_total)
 	_record(app, "室内调查", 339, rooms, room_total)
 	UI.rule(app, 846, 400, 352, THREAD)
-	app._txt("可选事项", 846, 450, 24, GOLD, -1, false, true)
+	app._txt("旅途记录", 846, 450, 24, GOLD, -1, false, true)
 	for i in 2:
 		var done: bool = app.trained if i == 0 else app.harvested
-		var status := "已完成" if done else ("待进行" if app.stage > i else "未开启")
+		if not done and app.stage <= i: continue
+		var status := "已完成" if done else "未完成"
 		app._txt("装备练习" if i == 0 else "采集月露草", 848, 503 + i * 52, 19, IVORY)
 		app._txt(status, 1104, 503 + i * 52, 17, MINT if done else DUST, 94, true)
-	app._txt("以上见闻和事项均可略过。", 848, 616, 16, DUST)
+	if app.stage == 0 and not app.trained: app._txt("暂无记录",848,503,17,DUST)
+	if app.stage >= 3:
+		app._txt("石拱门　·　莉娅转述村长的旧港传闻",848,594,17,MINT)
+	if app.stage >= 4 and app.party.get("shards",0) > 0:
+		app._txt("史莱姆战利品　·　魔力碎屑 ×1",848,629,17,MINT)
 	app._txt("M   查看区域地图　　　　J   收起手记　　　　Esc   返回探索", 0, 700, 16, DUST, 1280, true)

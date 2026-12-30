@@ -3,6 +3,7 @@ extends RefCounted
 ## original frame numbers, size and facing.
 
 const FIELD_SCALE := 1.32
+const Appearance := preload("res://actors/appearance.gd")
 const MOTION := {
 	"hero": preload("res://actors/hero_motion.png"),
 	"lia": preload("res://actors/lia_motion.png"),
@@ -38,6 +39,22 @@ const SHADOW_WIDTH := {
 	"slime": 0.98, "wolf": 2.45,
 }
 
+static var _heroes: Array[WeakRef] = []
+static var look: Dictionary = {}:
+	set(value):
+		look = value.duplicate()
+		# Keep existing field actors in sync when restoring a different save.
+		for i in range(_heroes.size() - 1, -1, -1):
+			var body := _heroes[i].get_ref() as Sprite3D
+			if body:
+				body.texture = hero_motion()
+			else:
+				_heroes.remove_at(i)
+
+
+static func hero_motion() -> Texture2D:
+	return Appearance.texture(MOTION.hero, look)
+
 
 ## 0 rest, 1 breath, 2/3 strides (monsters: attack/windup), 4 blink.
 ## The whale cycles 0–3.
@@ -46,7 +63,7 @@ static func texture_for(id: String, frame: int = 0) -> Texture2D:
 	var count := 4 if id == "whale" else 5
 	var width := sheet.get_width() / float(count)
 	var tile := AtlasTexture.new()
-	tile.atlas = sheet
+	tile.atlas = Appearance.texture(sheet, look) if id == "hero" else sheet
 	tile.region = Rect2(posmod(frame, count) * width, 0, width, sheet.get_height())
 	tile.filter_clip = true
 	return tile
@@ -61,7 +78,11 @@ static func make(id: String) -> Node3D:
 	var sprite := actor.sprite
 	sprite.name = "Body"
 	if actor.has_motion:
-		sprite.texture = MOTION[id]
+		if id == "hero":
+			sprite.texture = hero_motion()
+			_heroes.append(weakref(sprite))
+		else:
+			sprite.texture = MOTION[id]
 		sprite.hframes = 8
 		sprite.vframes = 3
 	else:

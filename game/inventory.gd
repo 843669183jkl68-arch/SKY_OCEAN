@@ -36,7 +36,7 @@ const DESCRIPTION := [
 	["为一名队员回复 45 点生命。", "探索和战斗时均可使用。"],
 	["在东村口以外的小路旁采集。", "每株月露草可配制一瓶回复药水。"],
 	["从史莱姆身上取得的半透明凝胶。", "封好瓶口，它还在轻轻晃动。"],
-	["带着微弱光泽的蓝色结晶。", "在风铃草原的战斗中获得。"],
+	["从魔物身上脱落的蓝色结晶，仍有微光。", "山丘小路　·　史莱姆战利品"],
 	["带着麦香的松软面包。", "为一名队员回复 25 点生命。"],
 	["瓶中的蓝色药液清澈透亮。", "为一名队员回复 10 点魔力。"]
 ]
@@ -52,6 +52,7 @@ var _success := false
 
 
 func open(app) -> void:
+	_sprites[0] = Actors.texture_for("hero")
 	member = 1 if app.field and app.field.lia_leads else 0
 	cursor = 0
 	_message = ""
@@ -355,7 +356,14 @@ func _preview(app) -> void:
 		summary += "　·　持有 %d" % app.party.get(KEYS[id], 0)
 	app._txt(summary, 402, 406, 17, GOLD, 440, true)
 	for n in 2:
-		app._txt(DESCRIPTION[id][n], 405, 440 + 28 * n, 18, IVORY, 434, true)
+		var details: String = DESCRIPTION[id][n]
+		if id == 6 and n == 1 and app.chapter:
+			var drop: bool = app.chapter.v.get("loot",false)
+			if app.chapter.quests.preview:
+				details = "随身带来一份" + ("，另从魔狼身上找到一份" if drop else "")
+			elif drop:
+				details = "史莱姆战后、塔前魔狼身上各取得一份"
+		app._txt(details, 405, 440 + 28 * n, 18, IVORY, 434, true)
 	UI.rule(app, 454, 488, 336, THREAD)
 	var result := _comparison(app, id)
 	app._txt(result[0], 401, 525, 23, result[2], 442, true)

@@ -2,6 +2,7 @@ extends RefCounted
 ## Shared dialogue and reply layout in the 1280 × 720 design space.
 
 const UI := preload("res://ui/nautical.gd")
+const Decision := preload("res://ui/decision.gd")
 const PAPER := Color("f4f4fc")
 const GOLD := Color("ead3a2")
 const SOFT := Color("c8c7e0")
@@ -9,6 +10,11 @@ const MINT := Color("b6c6ff")
 const SHADOW := Color("020b14a0")
 const WRAP := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
 const SIZE := 18
+const REPLY_TITLE := 20
+const ROW_INSET := 10
+const TEXT_INSET := 42
+const REPLY_MARGIN := 2 * ROW_INSET + TEXT_INSET + 10
+const REPLY_END := Vector2(1244, 686)
 const INK := Color("2a2530")
 const SPEAKERS := {
 	"格雷":"gray", "村中男孩":"child1", "村中女孩":"child2", "农夫亚当":"farmer",
@@ -131,19 +137,53 @@ static func _paper(app, r: Rect2, tip: Vector2) -> void:
 		app.draw_line(a,a+Vector2(6,6),Color("975e3127"),1,true)
 
 
-# Field actors use a speech tail. Off-stage lines and paintings are text only.
+# Each column was drawn as a full portrait. Keep clues and unknown speakers anonymous.
+const FACES := {
+	"主角":preload("res://art/poses/hero_face.png"),
+	"莉娅":preload("res://art/poses/lia_face.png"),
+	"莱因哈特":preload("res://art/poses/mentor_face.png"),
+	"埃德加":preload("res://art/poses/edgar_face.png"),
+	"伊莎贝尔":preload("res://art/poses/isabel_face.png"),
+	"格雷":preload("res://art/poses/gray_face.png"),
+	"老亨利":preload("res://art/poses/henry_face.png"),
+	"罗恩":preload("res://art/poses/hunter_face.png"),
+	"玛莎":preload("res://art/poses/martha_face.png"),
+	"贝莎":preload("res://art/poses/beth_face.png")
+}
+const FACE_ALIASES := {"村长老亨利":"老亨利","猎人罗恩":"罗恩","铁匠格雷":"格雷","药师玛莎":"玛莎","酒馆贝莎":"贝莎"}
+
+static func expression(who: String, words: String, line := 0) -> int:
+	match line:
+		228,246,541,545,842: return 1
+		229,277,281,291,295,300,654,657,737,748,840: return 2
+		261,287,306,403,454,461,463,467,468,489,491,495,496,514,553,554,559,580,646,701,772,774,775,781,827,831,877,878,889,897,914,922,912,920,928: return 3
+	for phrase in ["小心","快跑","危险","保护好","别动","不许","放下武器","命令","逮捕","搜查","逃犯","审判","流血","伤口","魔狼","立刻","撑住","扔下","认真","以太裂口"]:
+		if phrase in words: return 3
+	for phrase in ["？！","！？","怎么会","难道","开玩笑吧","真的假的","你说什么","吓了","有人吗","不会吧","居然","怎么回事","天啊"]:
+		if phrase in words: return 1
+	for phrase in ["哈哈","呵呵","嘿嘿","说定了","真好","太好了","晕船药","很好！","好多了","笑话","脑袋值得保护","恭喜","不错","大英雄","谢谢你","好呀","跟你学习剑术"]:
+		if phrase in words: return 2
+	if who=="伊莎贝尔" and ("告诉我" in words or "回答" in words): return 3
+	return 0
+
+
 static func paint(app, who: String, words: String, portrait: int = -1, anchor: Node3D = null) -> void:
 	_fonts()
+	var role: String = ["主角","莉娅","格雷"][portrait] if portrait in [0,1,2] else who
+	role = FACE_ALIASES.get(role,role)
+	var face: Texture2D = FACES.get(role)
+	var inset := 80. if face else 0.
 	var width := clampf(ceilf(_body.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT,-1,SIZE).x)+4,260,724)
 	var height := _height(_body,words,width,SIZE)
-	var size := Vector2(width + 68, height + 40)
+	var size := Vector2(width+68+inset,maxf(height+40,92 if face else 0))
 	var tip := _anchor(app,who,portrait,anchor)
 	var side := tip != Vector2.ZERO and tip.y < size.y+72
 	if side:
 		# At a high camera zoom the actor's head may reach the top margin.
 		# Place the sheet beside the speaker, leaving the face clear.
-		width = minf(width, maxf(tip.x,1280-tip.x)-174)
-		size = Vector2(width+68,_height(_body,words,width,SIZE)+40)
+		width = minf(width, maxf(tip.x,1280-tip.x)-174-inset)
+		height = _height(_body,words,width,SIZE)
+		size = Vector2(width+68+inset,maxf(height+40,92 if face else 0))
 	var origin := Vector2((1280-size.x)*.5,643-size.y)
 	if side:
 		var direction := 1.0 if tip.x < 640 else -1.0
@@ -160,7 +200,12 @@ static func paint(app, who: String, words: String, portrait: int = -1, anchor: N
 		UI.panel(app,tab,Color("232034fc"),Color("decdac"),false)
 		UI.star(app,tab.position+Vector2(11,16),3.5,GOLD)
 		app.draw_string(_heading,tab.position+Vector2(21,22),who,HORIZONTAL_ALIGNMENT_LEFT,-1,19,PAPER)
-	var baseline := origin+Vector2(28,20+ceilf(_body.get_ascent(SIZE)))
+	if face:
+		var mood := expression(role,words,app.line_id if app.mode=="talk" else 0)
+		var pos := origin+Vector2(17,roundf((size.y-64.)*.5)+2.)
+		app.draw_texture_rect_region(face,Rect2(pos,Vector2(64,64)),Rect2(mood*80,0,80,80))
+		app.draw_line(pos+Vector2(73,2),pos+Vector2(73,62),Color("8a674979"),1.)
+	var baseline := origin+Vector2(28+inset,roundf((size.y-height)*.5)+ceilf(_body.get_ascent(SIZE)))
 	var alignment := HORIZONTAL_ALIGNMENT_CENTER if who.is_empty() else HORIZONTAL_ALIGNMENT_LEFT
 	app.draw_multiline_string(_body,baseline,words,alignment,width,SIZE,-1,INK,WRAP)
 	var q := origin+size-Vector2(22,17+1.5*sin(app.clock*3.3))
@@ -171,41 +216,113 @@ static func paint(app, who: String, words: String, portrait: int = -1, anchor: N
 	app._txt("空格 / 点击   继续",1096,701,14,PAPER,138,true)
 
 
-static func choices(app, prompt: String, labels: Array, selected: int) -> void:
+static func capture_choice(app, prompt: String, labels: Array, selected: int) -> Dictionary:
+	return Decision.capture(app, prompt, labels, selected)
+
+
+static func resolve_choice(app, decision: Dictionary) -> void:
+	Decision.resolve(app, decision)
+
+
+static func _choice_layout(heading: String, labels: Array, scene := "", context := "") -> Dictionary:
 	_fonts()
-	var count := mini(6, labels.size())
-	if count == 0:
-		return
-	var heading := prompt if not prompt.is_empty() else "你的回答"
-	var width := _heading.get_string_size(heading, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x + 56
-	for i in count:
-		width = maxf(width, _body.get_string_size(str(labels[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x + 94)
-	width = clampf(ceilf(width), 536, 782)
-	var head_height := _height(_heading, heading, width - 56, 23)
-	var total := head_height + 92.0
+	# Use the dialogue face without the extra leading used on the paper bubbles.
+	var face := _body.base_font
+	var natural := _heading.get_string_size(heading, HORIZONTAL_ALIGNMENT_LEFT, -1, REPLY_TITLE).x + 68
+	if not context.is_empty():
+		natural = maxf(368, maxf(natural, face.get_string_size(context, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 40))
+	for label in labels:
+		natural = maxf(natural, face.get_string_size(str(label), HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x + REPLY_MARGIN + 4)
+	# The hearth has a gap between the two speakers. Martha stands on the right.
+	var width := clampf(ceilf(natural), 308, 480 if scene in ["hearth", "apothecary"] else 568)
+	var rows: Array[Rect2] = []
 	var heights := PackedFloat32Array()
-	# Reuse the measured line heights for the visual rows and mouse targets.
-	for i in count:
-		var height := _height(_body, str(labels[i]), width - 94, SIZE)
-		heights.append(height)
-		total += maxf(48, height + 14)
-	var x := floorf((1280.0 - width) * 0.5)
-	var y := minf(648.0 - total, 425.0 - total * 0.5)
-	app.draw_rect(UI.SCREEN, Color("100d2250"))
-	UI.panel(app, Rect2(x - 21, y, width + 42, total), Color("111023ed"), Color("bcb9cd90"), false)
-	_text(app, _heading, heading, Vector2(x + 28, y + 17), width - 56, 23, GOLD, true)
-	y += head_height + 36
-	UI.rule(app, x + 18, y - 8, width - 36, Color("d4ba827a"))
-	for i in count:
-		var h := maxf(48, heights[i] + 14)
-		var row := Rect2(x, y, width, h)
+	var total := 0.0
+	var situation := Rect2()
+	var intent := Rect2()
+	var title_height := 0.0
+	# Keep the centre of the scene clear. Widen only if fallback fonts or very
+	# long replies would take the top of the sheet outside the safe area.
+	while true:
+		heights.clear()
+		rows.clear()
+		title_height = _height(_heading, heading, width - 64, REPLY_TITLE) + 18
+		total = title_height
+		if not context.is_empty():
+			situation = Rect2(16, total - 3, width - 32, _height(face, context, width - 32, 16))
+			total = situation.end.y + 10
+		for label in labels:
+			var height := _height(face, str(label), width - REPLY_MARGIN, SIZE)
+			heights.append(height)
+			var row := Rect2(ROW_INSET, total, width - 2 * ROW_INSET, maxf(38, height + 12))
+			rows.append(row)
+			total = row.end.y
+		if not context.is_empty():
+			# Reserve one line for every cursor position so mouse movement cannot move a hit target.
+			intent = Rect2(18, total + 9, width - 36, _height(face, "意图", width - 36, 16))
+			total = intent.end.y
+		total += 33
+		if total <= REPLY_END.y - 34 or width >= 1208: break
+		width = minf(width + 160, 1208)
+	var panel := Rect2(REPLY_END - Vector2(width, total), Vector2(width, total))
+	if scene == "hearth": panel.position.x = floorf((1280 - width) * .5)
+	elif scene in ["apothecary", "squad"]: panel.position.x = 36
+	for i in rows.size():
+		rows[i].position += panel.position
+	situation.position += panel.position
+	intent.position += panel.position
+	return {"panel":panel, "rows":rows, "heights":heights, "context":situation,
+		"intent":intent, "title_height":title_height}
+
+
+static func _reply_row(app, row: Rect2, number: int, focus: bool) -> void:
+	var cy := floorf(row.get_center().y)
+	var mark := Vector2(row.position.x + 21, cy)
+	if focus:
+		UI.fade(app, row, Color("465779"), Color("30334c"))
+		for y in [row.position.y, row.end.y - 1]:
+			UI.fade(app, Rect2(row.position.x, y, row.size.x, 1), GOLD, Color("e6c38430"))
+		app.draw_rect(Rect2(row.position, Vector2(2, row.size.y)), GOLD)
+	else:
+		app.draw_line(row.position, Vector2(row.end.x, row.position.y), Color("d9d9f11c"))
+	var diamond := PackedVector2Array([mark+Vector2.UP*13, mark+Vector2.RIGHT*13,
+		mark+Vector2.DOWN*13, mark+Vector2.LEFT*13, mark+Vector2.UP*13])
+	if focus:
+		app.draw_colored_polygon(diamond.slice(0, 4), GOLD)
+	app.draw_polyline(diamond, GOLD if focus else Color("c6b48f91"), 1, true)
+	app.draw_string(app.font, mark+Vector2(-11, 5), str(number), HORIZONTAL_ALIGNMENT_CENTER,
+		22, 14, INK if focus else GOLD)
+
+
+static func choices(app, prompt: String, labels: Array, selected: int) -> void:
+	if labels.is_empty(): return
+	var heading := prompt if not prompt.is_empty() else "你的回答"
+	var scene: String = app.chapter.image if app.mode == "answer" else app.scene_art
+	if scene.is_empty() and app.field: scene = app.field.room
+	var decision := Decision.describe(app, prompt, labels, selected)
+	labels = Decision.visible_labels(decision.key, labels)
+	var layout := _choice_layout(heading, labels, scene, decision.context)
+	var panel: Rect2 = layout.panel
+	UI.panel(app, panel, Color("101328eb"), Color("d2b98ac4"))
+	var mid := panel.get_center().x
+	var cy := floorf(panel.position.y + layout.title_height * .5)
+	for side in [-1, 1]:
+		var pin := Vector2(mid + side * (panel.size.x * .5 - 21), cy)
+		UI.star(app, pin, 6, GOLD)
+	_text(app, _heading, heading, panel.position + Vector2(32, 9), panel.size.x - 64, REPLY_TITLE, GOLD, true)
+	if not decision.context.is_empty():
+		var situation: Rect2 = layout.context
+		_text(app, _body.base_font, decision.context, situation.position, situation.size.x, 16, PAPER, true)
+		var intent: Rect2 = layout.intent
+		UI.fade(app, Rect2(intent.position - Vector2(5,5), Vector2(intent.size.x+10,1)), Color("ad915960"), Color("ad915912"))
+		_text(app, _body.base_font, "意图　·　" + decision.intent, intent.position, intent.size.x, 16, GOLD, true)
+	for i in labels.size():
+		var row: Rect2 = layout.rows[i]
 		app.clicked[i] = row
 		var focus := i == selected
-		var cy := row.get_center().y
-		UI.button(app,row.grow_individual(0,-2,0,-2),focus)
-		app._txt(str(i + 1), x + 17, cy + 6, 17, GOLD if focus else SOFT, 34, true)
-		app.draw_line(Vector2(x + 54, cy - 8), Vector2(x + 54, cy + 8), Color(GOLD, 0.45))
-		_text(app, _body, str(labels[i]), Vector2(x + 72, cy - heights[i] * 0.5),
-			width - 94, SIZE, PAPER if focus else Color("d1d3e6"))
-		y += h
-	app._txt("↑ ↓   选择　　 Enter   确认　　 1–%d 或点击回答" % count, x, y + 34, 14, SOFT, width, true)
+		_reply_row(app, row, i + 1, focus)
+		var origin := Vector2(row.position.x + TEXT_INSET, floorf(row.get_center().y - layout.heights[i] * .5))
+		_text(app, _body.base_font, str(labels[i]), origin, panel.size.x - REPLY_MARGIN,
+			SIZE, UI.PAPER if focus else PAPER)
+	var hint := "↑ ↓  选择　 Enter  确认　 1–%d 或点击" % labels.size() if labels.size() > 1 else "Enter 或点击确认"
+	app._txt(hint, panel.position.x, panel.end.y - 12, 14, SOFT, panel.size.x, true)

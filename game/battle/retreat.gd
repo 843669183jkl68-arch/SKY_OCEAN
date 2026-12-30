@@ -4,8 +4,7 @@ signal finished(won: bool, unhurt: bool, damaged: bool)
 
 const Veil := preload("res://battle/veil.gd")
 const UI := preload("res://ui/nautical.gd")
-const Actors := preload("res://actors.gd")
-const BLADE := preload("res://art/blade.png")
+const Poses := preload("res://actors/poses.gd")
 var effects := preload("res://battle/impact.gd").new()
 const GUARDIAN := "res://art/storm/retreat.jpg"
 const GOLD := Veil.GOLD
@@ -19,17 +18,32 @@ const ARMOR := 9999
 const HIT := 0.68
 const STRIKE := 1.42
 const DURATION := 2.65
-const TRAP := Vector2(290, 516)
+const TRAP := Vector2(223, 517)
+const WHEEL := TRAP + Vector2(31,-60)
 const PLATE := Vector2(864, 305)
 const COLUMN := Vector2(687, 451)
+const RUBBLE := [
+	Vector2(81,-17), Vector2(-30,18), Vector2(48,16), Vector2(-61,-2),
+	Vector2(136,7), Vector2(-90,6), Vector2(29,19), Vector2(-71,2),
+	Vector2(110,22), Vector2(-44,-17)
+]
+const GEAR := {
+	"pillar":"res://art/gear/pillar.png", "capital":"res://art/gear/capital.png",
+	"ruin":"res://art/gear/ruin.png", "chip":"res://art/gear/chip.png",
+	"winch":"res://art/gear/winch.png", "winch_lit":"res://art/gear/winch_lit.png",
+	"handle":"res://art/gear/handle.png", "cog":"res://art/gear/cog.png",
+	"anchor":"res://art/gear/anchor.png", "chain":"res://art/gear/chain.png",
+	"trident":"res://art/gear/trident.png"
+}
+static var _props: Dictionary[String,Texture2D] = {}
 const ROUTE := ["灯塔平台", "断柱", "石阶", "绞盘", "桥头"]
 const ACTIONS := ["疾退", "回护", "启动机关", "试攻"]
 const HAZARDS := ["长戟直刺", "侧翼追击", "横扫石阶", "震地重击"]
 const WARNINGS := [
-	"红光锁定领队。迅速离开落点，避开直刺。",
-	"莉娅落在后方。折返接应，把她拉入断墙后。",
-	"长戟封住石阶。躲到矮墙后，或扳动绞盘让重锚撞向守卫。",
-	"桥头就在前方。趁长戟落地前，冲出震波范围。"
+	"长戟尖端的红光停在领队身上。",
+	"守卫转向落在后方的莉娅。",
+	"长戟横在石阶上方。",
+	"守卫在桥头高高举起长戟。"
 ]
 const BARKS := [
 	"别跟它硬拼！快往山下走，我们得想办法甩开它！",
@@ -78,6 +92,14 @@ func begin(party: Dictionary, armed: bool) -> void:
 	_armed = armed
 	_bridge = ResourceLoader.exists(GUARDIAN)
 	_back = load(GUARDIAN if _bridge else "res://art/beacon.jpg")
+	for id in GEAR:
+		if _props.has(id):
+			continue
+		var path: String = GEAR[id]
+		if ResourceLoader.exists(path):
+			_props[id] = load(path)
+		else:
+			_props[id] = ImageTexture.create_from_image(Image.load_from_file(path))
 	for i in 2:
 		var unit: Dictionary = party.heroes[i]
 		names.append(unit.name)
@@ -147,7 +169,7 @@ func _commit(action: int) -> void:
 		return
 	_cursor = action
 	if action == TRAP_LEVER and turn != 3:
-		_hint = "第三轮经过绞盘时才能启动机关。" if turn < 3 else "已越过绞盘，快到桥头了！"
+		_hint = "绞盘不在近处。"
 		_hint_time = 2.0
 		_fx("select")
 		return
@@ -276,8 +298,7 @@ func _header() -> void:
 	_text("全队无伤" if unhurt else "队员受伤",1126,169,126,16,SEA if unhurt else RUST,true)
 	Veil.wash(self,Rect2(729,459,452,78),Color("090b21be"),0.23)
 	_text("古代港口守卫     Lv. ???",785,481,330,17,GOLD,true)
-	Veil.gauge(self,Rect2(829,489,242,4),guardian_hp,ARMOR,RUST)
-	_text("极度危险     %d / %d" % [guardian_hp,ARMOR],785,515,330,15,IVORY,true)
+	_text("重甲受损" if damaged else "青铜重甲",785,508,330,15,IVORY,true)
 
 
 func _advice() -> String:
@@ -285,12 +306,12 @@ func _advice() -> String:
 		return _hint
 	match _cursor:
 		DASH:
-			return "冲出落点，倒地同伴由另一人带走。适合躲避直刺与震地重击。"
+			return "向桥头移动。"
 		HELP:
-			return "折返扶起同伴，借矮墙躲避侧击与横扫。无法挡住直刺与震波。"
+			return "回身接应同伴。"
 		TRAP_LEVER:
-			return "释放悬锚，撞开守卫并打断横扫。" if turn == 3 else "第三轮才能接触石阶旁的绞盘。"
-	return "试探青铜重甲的防御力。本轮无法躲避长戟。"
+			return "扳动绞盘。" if turn == 3 else "附近没有绞盘。"
+	return "试探守卫的铠甲。"
 
 
 func _report() -> String:
@@ -311,7 +332,7 @@ func _report() -> String:
 		return "长戟落空，巨大的石柱被一击粉碎！"
 	if _evades(_action):
 		return "借掩体避开攻势，继续下撤。" if _action == HELP else "重锚击中守卫，横扫落空。"
-	return "同伴失去行动能力！回护可扶起，疾退时可带走。" if 0 in hp else "未能避开长戟，注意下一次攻击的落点。"
+	return "同伴失去行动能力！" if 0 in hp else "未能避开长戟。"
 
 
 func _hud() -> void:
@@ -363,6 +384,16 @@ func _stride(i: int) -> float:
 	return smoothstep(1.65,2.33+delay,elapsed)
 
 
+func _lever_phase() -> float:
+	if turn == 3:
+		return smoothstep(0.28,HIT-0.12,elapsed) if not accepting and _action == TRAP_LEVER else 0.0
+	return 1.0 if damaged else 0.0
+
+
+func _handle_angle() -> float:
+	return lerpf(-0.18,1.26,_lever_phase())
+
+
 func _foot(i: int) -> Vector2:
 	var start := _home(i)
 	if accepting:
@@ -373,13 +404,19 @@ func _foot(i: int) -> Vector2:
 	var p := start + Vector2(-67,17)*step
 	if _action == PROBE and i == _actor:
 		var reach := smoothstep(0.05,HIT,t)*(1.0-smoothstep(HIT,HIT+0.52,t))
-		var gap := 96 if _armed and _actor == 0 else 50
-		p = p.lerp(PLATE+Vector2(-gap,60),reach)
+		var pose := ("thrust" if _armed else "punch") if i == 0 else "throw"
+		var tip := Poses.tip(_actor_id(i),pose,Vector2.ZERO,Poses.HEIGHT)
+		p = p.lerp(PLATE-tip,reach)
 		p.y -= 47*sin(PI*reach)
 	elif _action == HELP and i == _actor:
 		p.x += (-69 if i == 0 else 69)*smoothstep(0.04,0.59,t)*moving
-	elif _action == TRAP_LEVER and i == _actor:
-		p.x -= (144 if i == 0 else 38)*smoothstep(0.05,0.49,t)*moving
+	elif _action == TRAP_LEVER:
+		if i == _actor:
+			var grip := WHEEL+Vector2(0,-55).rotated(_handle_angle())
+			var hand := Vector2(-72,-87).lerp(Vector2(-49,-56),smoothstep(0.43,0.77,_lever_phase()))
+			p = p.lerp(grip-hand,smoothstep(0.02,0.28,t)*moving)
+		elif hp[i] > 0:
+			p += Vector2(104,18)*smoothstep(0.04,0.32,t)*moving
 	if _struck and _loss[i] > 0:
 		var recoil := clampf((t-STRIKE)/0.42,0,1)
 		p += Vector2(-31,-16)*sin(PI*recoil)
@@ -389,101 +426,83 @@ func _foot(i: int) -> Vector2:
 	return p
 
 
+func _actor_id(i: int) -> String:
+	if i == 1:
+		return "lia"
+	return "hero" if _armed else "hero_fist"
+
+
 func _person(i: int) -> void:
 	var point := _foot(i)
-	var down := hp[i] == 0
-	var id := "hero" if i == 0 else "lia"
-	var attacking := not accepting and _action == PROBE and i == _actor and elapsed < HIT+0.48
-	var running := not down and not accepting and (elapsed > 1.68 and elapsed < 2.37 or
-			(elapsed < 0.64 and (_action == DASH or i == _actor)))
-	var flip := -1 if running and not attacking else 1
-	var tilt := 0.0
-	if down:
-		tilt = -1.07
-		point += Vector2(30,0)
-	elif not accepting and _action == HELP and _actor == i:
-		tilt = -0.19*sin(clampf(elapsed/1.76,0,1)*PI)
-	var tint := Color("b2c0cf") if down else Color.WHITE
-	if not accepting and _struck and _loss[i] > 0:
-		tint = tint.lerp(RUST,1.0-smoothstep(STRIKE,STRIKE+0.38,elapsed))
-	var camera := _camera()
-	draw_set_transform_matrix(camera * Transform2D(tilt,Vector2(flip,1),0,point.round()))
-	if running:
-		var frame := int(elapsed*14)%8
-		draw_texture_rect_region(Actors.MOTION[id],Rect2(-70,-120,140,120),Rect2(frame*112,192,112,96),tint)
-	else:
-		var frame := 1 if sin(_clock*3+i)>0.25 else 0
-		draw_texture_rect(Actors.texture_for(id,frame),Rect2(-50,-120,100,120),false,tint)
-	if i == 0 and _armed and not down and not running:
-		var angle := 2.26
-		if attacking:
-			angle = lerpf(-0.3,1.66,smoothstep(0.43,HIT,elapsed))-1.63*smoothstep(HIT,HIT+0.19,elapsed)
-		draw_set_transform_matrix(camera * Transform2D(angle+tilt, point+Vector2(23,-65)))
-		draw_texture_rect(BLADE,Rect2(-13,-70,26,83),false,tint)
-	draw_set_transform_matrix(camera)
+	var actor := _actor_id(i)
+	var tint := Color.WHITE
+	var pose := "idle"
+	var left := false
+	if hp[i] == 0:
+		pose = "kneel"
+		tint = Color("b2c0cf")
+	elif not accepting:
+		var t := elapsed-HIT
+		if _struck and _loss[i] > 0 and elapsed < STRIKE+0.38:
+			tint = tint.lerp(RUST,1.0-smoothstep(STRIKE,STRIKE+0.38,elapsed))
+			pose = "hurt"
+		elif _action == PROBE and i == _actor and elapsed < HIT+0.43:
+			pose = Poses.swing("pierce",t,_armed) if i == 0 else Poses.alchemy("attack",t)
+			if t < -0.32:
+				pose = "dash"
+		elif _action == TRAP_LEVER and i == _actor and elapsed < HIT+0.35:
+			left = true
+			if i == 0:
+				actor = "hero_fist"
+			pose = "dash" if elapsed < 0.22 else ("ready" if _lever_phase()>0.57 else ("punch" if i == 0 else "throw"))
+		elif _action == HELP and i == _actor and elapsed < STRIKE+0.22:
+			left = i == 0 and elapsed < 0.62
+			pose = "dash" if elapsed < 0.4 else ("kneel" if _rescued >= 0 and t < 0.1 else "guard")
+		elif _stride(i) > 0.0 and _stride(i) < 1.0:
+			pose = "dash"
+			left = true
+		elif absf(elapsed-STRIKE) < 0.34:
+			pose = "guard"
+	Poses.draw(self,actor,pose,point,Poses.HEIGHT,left,tint)
 
 
-func _pillar() -> void:
-	var base := COLUMN
-	draw_set_transform_matrix(_camera()*Transform2D(0,Vector2(1,0.21),0,base+Vector2(11,0)))
-	draw_circle(Vector2.ZERO,64,Color("10101868"),true,-1,true)
-	var t := elapsed-STRIKE
-	var pieces := 7
-	for i in pieces:
-		var p := base - Vector2(0,16+32*i)
-		var spin := 0.0
-		if shattered and i > 0:
-			var dt := clampf(t,0,1.1) if not accepting and _first_miss else 1.1
-			var velocity := Vector2((93+i*16)*(-1 if i%2 else 1),-60-i*17)
-			p += velocity*dt + Vector2(0,535*dt*dt)
-			p.y = minf(p.y,base.y-9+i%3*4)
-			spin = velocity.x*dt*0.015
-		draw_set_transform_matrix(_camera() * Transform2D(spin,p))
-		var width := 30.0 - i*0.65
-		if i in [0,6]:
-			_stone_ring(40,0,32,0.84)
-			_stone_ring(43,11,8,0.68)
-			_stone_ring(42,-13,7,1.07)
-		else:
-			_stone_ring(width,0,33,1.0)
-		if i in [1,5]:
-			var end := 1.0 if i==5 else -1.0
-			_stone_ring(width+6,-7*end,13,0.87)
-			_stone_ring(width+3,7*end,7,0.68)
-		# Irregular seams, chips and hairline fractures follow the flying drum.
-		for j in 15:
-			var loc := Vector2(sin(i*13+j*14.3)*width*0.89,cos(i*7+j*29.0)*14)
-			draw_line(loc,loc+Vector2(1.3+j%3,-0.7),Color("251d2456") if j%3 else Color("fff4d471"),1.2,true)
-		var crack := Vector2(-16+((i*13)%32),-15)
-		for k in 3:
-			var next := crack+Vector2(sin(i*43+k*3.7)*7,4+k)
-			draw_line(crack,next,Color("312d3184"),1.2,true)
-			crack = next
-		if i == 4:
-			draw_circle(Vector2.ZERO,13,Color("564637"),true,-1,true)
-			draw_circle(Vector2.ZERO,10,Color("27314a"),true,-1,true)
-			UI.star(self,Vector2.ZERO,10,ICE)
-		if i == 6:
-			draw_set_transform_matrix(_camera()*Transform2D(spin,p)*Transform2D(0,Vector2(1,0.17),0,Vector2(0,-16)))
-			draw_circle(Vector2.ZERO,41,Color("dacba6"),true,-1,true)
-			draw_arc(Vector2.ZERO,34,0,TAU,30,Color("8e8368"),3,true)
+func _prop(id: String, center: Vector2, width: float, angle := 0.0, tint := Color.WHITE) -> void:
+	var tex := _props[id]
+	var dims := tex.get_size() * (width/tex.get_width())
+	draw_set_transform_matrix(_camera() * Transform2D(angle,center))
+	draw_texture_rect(tex,Rect2(-dims/2,dims),false,tint)
 	draw_set_transform_matrix(_camera())
 
 
-func _stone_ring(radius: float, center: float, height: float, light: float) -> void:
-	var paint := [Color("a29982"),Color("dad0ad"),Color("ebdcb6"),Color("d2c8a5"),Color("aeaa94"),Color("8b8e80"),Color("74766a"),Color("5b635c"),Color("454e4c")]
-	for j in 9:
-		var l := PI*j/9
-		var r := PI*(j+1)/9
-		var a := Vector2(-radius*cos(l),center-height/2+sin(l)*4)
-		var b := Vector2(-radius*cos(r),center-height/2+sin(r)*4)
-		var h := Vector2(0,height)
-		var tint: Color = paint[j]*Color(light,light,light)
-		draw_colored_polygon(PackedVector2Array([a,b,b+h,a+h]),tint)
-		draw_line(a,b,Color("fff5cc88"),1,true)
-		draw_line(a+h,b+h,Color("26242491"),1.6,true)
-		if height > 20:
-			draw_line(a+Vector2(1,1),a+h-Vector2(-1,3),Color("493c3948"),1.3,true)
+func _shadow(at: Vector2, width: float) -> void:
+	effects.glow(self,at,Vector2(width, width*0.24),Color("10121c"),0.87)
+
+
+func _pillar() -> void:
+	_shadow(COLUMN,94)
+	var tint := Color("e7eff8")
+	if not shattered:
+		_prop("pillar",COLUMN-Vector2(0,110),92,0,tint)
+		effects.glow(self,COLUMN-Vector2(1,136),Vector2.ONE*27,ICE,0.15+0.1*sin(_clock*3.0))
+		return
+	# Each piece falls once, rebounds, then remains in place on subsequent turns.
+	var t := clampf(elapsed-STRIKE,0.0,1.15) if not accepting and _first_miss else 1.15
+	_prop("ruin",COLUMN-Vector2(0,49),111,0,tint)
+	for i in RUBBLE.size():
+		var crown := i == 0
+		var size_x := 111.0 if crown else 9.0+(i*17)%21
+		var side := 1.0 if i%2 == 0 else -1.0
+		var end: Vector2 = COLUMN + RUBBLE[i]
+		var duration := 0.77 if crown else 0.51+fmod(i*0.073,0.24)
+		var k := minf(1,t/duration)
+		var from := COLUMN - Vector2(side*(i%3)*8,201 if crown else 94+i*9)
+		var pos := from.lerp(end,k)
+		pos.y -= (310+i*11)*k*(1.0-k)
+		var bounce := clampf((t-duration)/0.24,0,1)
+		pos += Vector2(side*12*bounce,-(16-i)*sin(bounce*PI))
+		_shadow(Vector2(pos.x,end.y+size_x*0.31),size_x*0.83)
+		var spin := TAU-0.34 if crown else 2.8+i*0.7
+		_prop("capital" if crown else "chip",pos,size_x,side*(spin*k+0.34*bounce),tint)
 
 
 func _sparks(origin: Vector2, t: float, tint: Color, stone := false) -> void:
@@ -495,36 +514,59 @@ func _sparks(origin: Vector2, t: float, tint: Color, stone := false) -> void:
 		var p := origin+v*t+Vector2(0,420*t*t)
 		var color := Color(IVORY if i%4 == 0 else tint, 1-smoothstep(0.12,0.78,t))
 		if stone and i%2 == 0:
-			draw_rect(Rect2(p,Vector2(6+i%7,5+i%4)),color)
+			_prop("chip",p,8+i%11,t*(i-8),Color(Color.WHITE,color.a))
 		else:
 			draw_line(p-v*0.05,p,color,1+i%3,true)
 
 
+func _anchor(t: float) -> void:
+	# The eye of the anchor stays on the last chain link throughout the swing.
+	var pivot := Vector2(809,-34)
+	var arc := smoothstep(0.24,HIT,t)
+	var rebound := smoothstep(HIT,HIT+0.61,t)
+	var angle := lerpf(0.83,-0.161,arc)+0.55*rebound
+	var axis := Vector2.DOWN.rotated(angle)
+	var center := pivot+axis*(343+8*sin(_clock*2)*(1.0-arc))
+	var tilt := angle-0.32*arc*(1.-rebound)
+	var eye := center-Vector2.DOWN.rotated(tilt)*61
+	var opacity := 1.0-smoothstep(HIT+0.26,HIT+0.62,t)
+	var tone := Color(Color.WHITE,opacity)
+	var d := eye-pivot
+	var pitch := d.length()/3.
+	for i in 3:
+		_prop("chain",pivot+d*((i+0.5)/3.0),pitch+1,d.angle(),tone)
+	if arc > 0.0 and arc < 1.0:
+		effects.cut(self,center+Vector2(-142,-56),center+Vector2(-64,8),center,11,ICE,0.63*sin(arc*PI))
+	_prop("anchor",center,106,tilt,tone)
+	effects.glow(self,center+Vector2.DOWN.rotated(tilt)*55,Vector2.ONE*29,ICE,opacity*0.42)
+
+
 func _lever() -> void:
-	var swing := smoothstep(0.23,HIT,elapsed) if not accepting and _action == TRAP_LEVER else 0.0
-	draw_line(TRAP, TRAP-Vector2(0,42), Color("5b4026"), 14)
-	draw_circle(TRAP-Vector2(0,36),23,DARK)
-	for i in 6:
-		var offset := Vector2.from_angle(i*PI/3+swing*PI)*31
-		draw_line(TRAP-Vector2(0,36), TRAP-Vector2(0,36)+offset,GOLD,4,true)
-	draw_arc(TRAP-Vector2(0,36),20,0,TAU,32,GOLD,4,true)
-	draw_circle(TRAP-Vector2(0,36),8,SEA)
-	if accepting:
-		UI.star(self,TRAP-Vector2(0,87+sin(_clock*4)*5),10,GOLD)
-	if not accepting and _action == TRAP_LEVER and elapsed < 1.14:
-		var p := Vector2(622,157).lerp(PLATE,swing)
-		p.y += 740*pow(maxf(0,elapsed-HIT),2)
-		for j in 10:
-			var q := Vector2(822,24).lerp(p,j/10.0)
-			draw_line(q,q+(p-Vector2(822,24))*0.085,Color("73593a"),8,true)
-		draw_set_transform_matrix(_camera() * Transform2D(swing*-0.84,p))
-		draw_line(Vector2(0,-47),Vector2(0,35),DARK,16,true)
-		draw_line(Vector2(-29,-24),Vector2(29,-24),GOLD,8,true)
-		draw_arc(Vector2(0,-18),52,0.49,PI-0.49,24,DARK,14,true)
-		draw_arc(Vector2(0,-18),52,0.49,PI-0.49,24,GOLD,3,true)
-		draw_set_transform_matrix(_camera())
-		_sparks(PLATE,elapsed-HIT,ICE,true)
-		effects.burst(self,PLATE,elapsed-HIT,ICE,1.28,true)
+	var pulling := turn == 3 and not accepting and _action == TRAP_LEVER
+	var t := elapsed if pulling else 0.0
+	var swing := _lever_phase()
+	var runes := TRAP+Vector2(-3,-91)
+	_shadow(TRAP,93)
+	draw_set_transform_matrix(_camera()*Transform2D(0,Vector2(-1,1),0,TRAP+Vector2(15,-55)))
+	draw_texture_rect(_props["winch_lit" if swing > 0.62 else "winch"],Rect2(-60,-55,120,110),false)
+	draw_set_transform_matrix(_camera())
+	_prop("cog",WHEEL,36,PI*1.32*swing)
+	var angle := _handle_angle()
+	_prop("handle",WHEEL+Vector2(0,-30).rotated(angle),28,angle)
+	if turn == 3 and accepting:
+		var marker := TRAP-Vector2(0,151+sin(_clock*4)*5)
+		effects.glow(self,marker,Vector2.ONE*22,GOLD,0.51)
+		UI.star(self,marker,11,GOLD)
+	if swing > 0:
+		effects.glow(self,runes,Vector2.ONE*34,ICE,swing*(0.53+0.13*sin(_clock*5)))
+	if turn != 3:
+		return
+	if t < HIT+0.62:
+		_anchor(t)
+	if pulling:
+		_sparks(runes,t-HIT+0.12,ICE)
+		_sparks(PLATE,t-HIT,ICE,true)
+		effects.burst(self,PLATE,t-HIT,ICE,1.28,true)
 
 
 func _trident() -> void:
@@ -543,23 +585,12 @@ func _trident() -> void:
 	UI.fade(self,Rect2(0,0,1280,349),Color(DARK,phase),Color(DARK,0),true)
 	var light := smoothstep(-0.29,-0.04,t)*(1.0-smoothstep(0.0,0.16,t))
 	for i in range(-1,2):
-		var edge := tip+Vector2(32 if i else 0,i*38).rotated(a)
+		var edge := tip+Vector2(43 if i else 0,i*50).rotated(a)
 		effects.glow(self,edge,Vector2.ONE*71,GOLD,light)
 		effects.cut(self,edge+Vector2(300,-12*i).rotated(a),edge+Vector2(133,3*i).rotated(a),edge,9,RUST,light)
-	draw_set_transform_matrix(_camera() * Transform2D(a,tip))
-	draw_line(Vector2(83,0),Vector2(900,0),Color("293532"),22,true)
-	draw_line(Vector2(86,-6),Vector2(900,-6),GOLD,4,true)
-	for k in 4:
-		draw_line(Vector2(122+13*k,-14),Vector2(122+13*k,14),Color("ad7940"),6)
-	for i in range(-1,2):
-		var y := i*38
-		var x := 32 if i != 0 else 0
-		draw_line(Vector2(113,0),Vector2(78,y),Color("665032"),18,true)
-		draw_colored_polygon(PackedVector2Array([Vector2(x,y),Vector2(60,y-11),Vector2(102,y),Vector2(60,y+11)]),GOLD)
-		draw_line(Vector2(x,y),Vector2(94,y),Color("8d5d34"),3,true)
-		draw_line(Vector2(x,y),Vector2(59,y-10),IVORY,3,true)
-		draw_line(Vector2(13+x,y+2),Vector2(80,y+2),RUST,2,true)
-	draw_set_transform_matrix(_camera())
+	var opacity := smoothstep(0.01,0.18,phase)
+	_prop("trident",tip+Vector2(393,0).rotated(a),786,a,Color(Color.WHITE,opacity))
+	effects.glow(self,tip+Vector2(172,0).rotated(a),Vector2.ONE*38,ICE,0.48*opacity)
 	effects.burst(self,target,t,GOLD if _first_miss else RUST,1.22)
 	if _first_miss:
 		_sparks(target,t,Color("ae9975"),true)
@@ -601,7 +632,7 @@ func _draw() -> void:
 		_eye()
 	Veil.sky(self)
 	_pillar()
-	if turn == 3:
+	if turn >= 3:
 		_lever()
 	for i in 2:
 		var p := _foot(i)

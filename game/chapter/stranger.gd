@@ -3,6 +3,7 @@ extends RefCounted
 
 const STRANGER := "陌生的男人"
 const TRAVELLER := "莱因哈特"
+const Talents := preload("res://talents.gd")
 
 
 func rescue(c) -> void:
@@ -184,6 +185,8 @@ func _questions(c, asked: int) -> void:
 
 
 func _question(i: int, c, asked: int) -> void:
+	if i == 5 and not (asked & 32) and not Talents.hero(c).is_empty():
+		c.v.insight = Talents.check(c,"insight", c.v.get("aether",false) or c.v.HISTORY_DISCOVERY>0)
 	if i <= 4:
 		c.lines("主角", [1051+i], "wound")
 	match i:
@@ -225,6 +228,7 @@ func _question(i: int, c, asked: int) -> void:
 
 
 func _decision(c, heard_charges: bool) -> void:
+	c.v.heard_charges = heard_charges
 	c.say("", "莉娅重新扎紧绷带，把你拉到一旁，压低了声音。", "wound")
 	c.lines("莉娅", [1164, 1166], "wound")
 	c.say("", "她回头看了一眼坐在石台旁的莱因哈特。", "wound")

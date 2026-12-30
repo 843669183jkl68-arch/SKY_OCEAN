@@ -2,6 +2,7 @@ extends RefCounted
 ## C1S2 S01–S03。lines 引用 Word 物理段号，extra 引用编剧补完稿物理行。
 ## 只在 c.v 记本章任务物品。面包、月露草与药水始终走队伍背包。
 
+const Talents := preload("res://talents.gd")
 var outskirts := preload("res://chapter/outskirts.gd").new()
 
 func visit(c, id: String) -> void:
@@ -24,7 +25,7 @@ func visit(c, id: String) -> void:
 
 func _pay(c, price: int) -> bool:
 	if c.v.get("silver", 0) < price:
-		c.say("任务", "银币不足。可改用采集和制作。")
+		c.say("任务", "银币不足。")
 		return false
 	c.v.silver -= price
 	return true
@@ -42,7 +43,7 @@ func _martha(c) -> void:
 		return
 	if c.v.get("medicine", false):
 		if c.v.get("martha_lie", false):
-			c.say("任务", "已得到物资，可能引发追问。", "martha")
+			c.say("任务", "物资已领。", "martha")
 		elif c.v.MARTHA_KNOWS:
 			c.say("任务", "玛莎知情，已备妥治疗物资。", "martha")
 		else:
@@ -110,7 +111,7 @@ func _mar_reply(i: int, c) -> void:
 			c.v.martha_lie = true
 			c.v.medicine = true
 			c.v.MILL_SUSPICION += 1
-			c.say("任务", "欺骗成功，获得物资。可能引发追问。", "martha")
+			c.say("任务", "以防卫队的名义领到了物资。", "martha")
 		4:
 			c.extra("玛莎", [876,878], "martha")
 			c.extra("", [880], "martha")
@@ -118,7 +119,7 @@ func _mar_reply(i: int, c) -> void:
 			_pharmacy(c)
 		5:
 			_herbs(c)
-			c.say("任务", "采集目标　·　森林里的月露草和红蓟根。采齐后回磨坊调制。", "martha")
+			c.say("任务", "止血药方　·　月露草、红蓟根各一份。", "martha")
 
 
 func _herbs(c) -> void:
@@ -150,7 +151,7 @@ func _confide(i: int, c) -> void:
 		c.extra("玛莎", [814,816], "martha")
 		c.extra("", [818], "martha")
 		c.extra("玛莎", [820,822], "martha")
-		c.say("任务", "获得专业治疗建议。未透露伤员身份，仍需购买或自制药物。", "martha")
+		c.say("任务", "记下了玛莎的嘱咐，伤员的身份仍是秘密。", "martha")
 	if i != 1:
 		_pharmacy(c)
 		return
@@ -221,7 +222,7 @@ func _farm(c) -> void:
 func _buy_food(i: int, c) -> void:
 	if i == 0 and _pay(c, 2):
 		c.v.eggs = true
-		c.say("任务", "蔬菜和鸡蛋已装好。可回磨坊烹饪。", "hamlet")
+		c.say("任务", "蔬菜和鸡蛋已装好。", "hamlet")
 
 
 func _serve(c, dish: String) -> void:
@@ -243,7 +244,7 @@ func _serve(c, dish: String) -> void:
 		c.extra("莱因哈特", [1056,1058], room)
 		c.say("任务", "已备晚餐　·　" + dish, room)
 	if not c.v.get("water", false):
-		c.say("任务", "还缺饮水，前往村井取水。", room)
+		c.say("任务", "水罐还是空的。", room)
 
 
 func _cook(c) -> void:
@@ -257,10 +258,10 @@ func _recipe(i: int, c) -> void:
 	match i:
 		0, 2, 3:
 			if i != 2 and not c.v.get("rabbit", false):
-				c.say("任务", "缺少兔肉，帮罗恩检查陷阱即可换取。", "mill")
+				c.say("任务", "还缺一份兔肉。", "mill")
 				return
 			if i != 3 and not c.v.get("greens", false):
-				c.say("任务", "缺少野菜，可在森林采集。", "mill")
+				c.say("任务", "还缺一份野菜。", "mill")
 				return
 			if i != 2: c.v.rabbit = false
 			if i != 3: c.v.greens = false
@@ -268,12 +269,12 @@ func _recipe(i: int, c) -> void:
 				c.v.stew = true
 		1:
 			if not c.v.get("eggs", false):
-				c.say("任务", "缺少菜蛋，可向农户购买。", "mill")
+				c.say("任务", "还缺蔬菜和鸡蛋。", "mill")
 				return
 			c.v.eggs = false
 		4:
 			if c.app.party.bread <= 0:
-				c.say("任务", "背包中没有面包。可去森林采集野菜。", "mill")
+				c.say("任务", "背包中没有面包。", "mill")
 				return
 			c.app.party.bread -= 1
 		_: return
@@ -312,7 +313,10 @@ func _smith(c) -> void:
 
 
 func _report(c) -> void:
-	var clue: String = "有历史线索" if c.v.HISTORY_DISCOVERY > 0 else "缺少古代知识"
+	var clue := "缺少古代知识"
+	if c.v.HISTORY_DISCOVERY > 0: clue = "有历史线索"
+	elif Talents.known(Talents.hero(c),"bluff"): clue = "巧言应对"
+	elif Talents.known(Talents.hero(c),"ancient"): clue = "古代知识"
 	var options := ["照实说，包括救下我们的人和他的去向。", "说起剑士的战斗，省略他去了哪儿。", "只讲魔狼和灯塔。"]
 	if not c.v.get("grey_suspicious", false):
 		options.append("［欺骗 · %s］守卫追到半途自己停了。" % clue)
@@ -340,7 +344,7 @@ func _sever(c, detailed: bool) -> void:
 
 
 func _tell(i: int, c) -> void:
-	if i == 3 and c.v.HISTORY_DISCOVERY <= 0:
+	if i == 3 and not Talents.check(c,"bluff",c.v.HISTORY_DISCOVERY > 0):
 		c.v.grey_suspicious = true
 		c.extra("格雷", [1164], "forge")
 		c.extra("", [1166], "forge")
@@ -425,7 +429,7 @@ func _forge(c) -> void:
 
 func _nails(i: int, c) -> void:
 	if i == 1:
-		c.say("任务", "锻造失败，重新加热铁条后再试。", "forge")
+		c.say("任务", "铁条已经冷透，钉尖没能成形。", "forge")
 		_forge(c)
 	elif i == 0:
 		c.extra("", [1308], "forge")
@@ -468,7 +472,7 @@ func _work(i: int, c) -> void:
 			if c.v.MILL_REPAIRED > 0:
 				c.say("任务", "门窗已修缮。", "hearth")
 			elif not c.v.get("tools", false):
-				c.say("任务", "缺少木板、铁钉和铰链，先找格雷。", "mill")
+				c.say("任务", "木板、铁钉和铰链还没备齐。", "mill")
 			else:
 				c.ask("修复门窗与门锁", ["垫正门框，锉平锁舌，试着从里面锁住。", "先留着，回头再修。"], _lock.bind(c))
 		1:
@@ -478,7 +482,7 @@ func _work(i: int, c) -> void:
 				_herbs(c)
 				if c.v.get("redroot", false) or c.app.party.grass > 0:
 					c.extra("莉娅", [920], "mill")
-				c.say("任务", "需前往森林采集月露草和红蓟根，或在药师小屋购买成药。", "mill")
+				c.say("任务", "止血药还缺材料。药方上写着月露草和红蓟根各一份。", "mill")
 			else:
 				c.extra("", [928], "mill")
 				c.extra("莉娅", [930,932,934], "mill")

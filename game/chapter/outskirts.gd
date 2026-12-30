@@ -104,7 +104,7 @@ func _survey_action(i: int, c) -> void:
 		3:
 			var found: int = c.v.get("terrain", 0) + int(c.v.get("boundary", false)) + int(c.v.get("rubbing", false))
 			if found == 0:
-				c.say("调查记录", "需先完成三处地貌、界碑与拓片调查。", "map")
+				c.say("调查记录", "地貌、界碑与拓片的记录还不完整。", "map")
 			elif found < 5:
 				c.extra("老亨利", [1551], "study")
 				c.extra("", [1553], "map")
@@ -156,7 +156,7 @@ func _hunt(i: int, c) -> void:
 			c.extra("主角", [980], "hunt")
 			c.extra("", [984], "hunt")
 			c.extra("罗恩", [986, 1004], "hunt")
-			c.say("一顿像样的晚餐", "用陷阱检查结果换取兔肉。搭配森林野菜可制作炖菜。", "hunt")
+			c.say("一顿像样的晚餐", "拿到了罗恩答应给的兔肉。", "hunt")
 		elif c.v.get("traps", 0) == 3:
 			c.say("陷阱检查", "已经领取兔肉。", "hunt")
 		else:
@@ -191,13 +191,13 @@ func _gather(i: int, c) -> void:
 			# 已有旧草药时优先用背包，若被其他功能消耗则可再补齐。
 			if c.app.party.grass < 1: c.app.party.grass += 1
 			c.v.redroot = true
-			c.say("采药", "月露草与红蓟根已备齐。前往磨坊工作台调药。", "grove")
+			c.say("采药", "月露草与红蓟根已备齐。", "grove")
 		1:
 			c.v.greens = true
-			c.say("采集", "已备好一份野菜。与罗恩交换兔肉后可回磨坊做炖菜。", "grove")
+			c.say("采集", "野菜 ×1", "grove")
 		2:
 			if not c.v.get("traps", 0):
-				c.say("陷阱检查", "先向猎人罗恩接取委托。", "grove")
+				c.say("陷阱检查", "这是猎人罗恩的陷阱，暂时没有检查的委托。", "grove")
 			elif c.v.traps < 3:
 				c.v.traps = 2
 				c.say("陷阱检查", "检查完成，回去找罗恩换取兔肉。", "grove")
@@ -206,7 +206,10 @@ func _gather(i: int, c) -> void:
 			if c.v.get("wolves", false):
 				c.say("狼群离开的地方", "已完成调查。", "grove")
 			elif not c.v.get("trail", 0):
-				c.say("狼群离开的地方", "先向罗恩报告灯塔附近的情况。", "grove")
+				if c.v.get("wolf_offer", false):
+					c.say("狼群离开的地方", "罗恩的委托尚未接下。", "grove")
+				else:
+					c.say("狼群离开的地方", "罗恩还不知道灯塔附近发生了什么。", "grove")
 			else: _track(c)
 
 
@@ -348,7 +351,7 @@ func _ghost(i: int, c) -> void:
 			c.extra("托比", [2037], "squad")
 			if not c.v.get("candy", false):
 				c.v.candy_due = true
-				c.say("糖果不足", "需提前在酒馆购买糖果。可选择其他方式。", "squad")
+				c.say("糖果不足", "身上没有糖果。", "squad")
 				return
 			c.v.candy = false
 			c.extra("托比", [2045], "squad")
@@ -405,4 +408,4 @@ func _teach(c) -> void:
 	c.lines("莱因哈特", [1837,1839], "lesson")
 	c.say("", "孩子们满怀期待地看着他。", "lesson")
 	c.lines("莱因哈特", [1845], "lesson")
-	c.say("磨坊里的幽灵", "莱因哈特与村民的联系加深，消息泄露的可能性上升。", "lesson")
+	c.say("磨坊里的幽灵", "孩子们见到了磨坊里的客人。", "lesson")

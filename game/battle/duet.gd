@@ -6,26 +6,22 @@ const HIT := 0.59
 const FREEZE := 0.095
 const FALL := 1.93
 const STILL := 2.0
-const BOTTLE_START := Vector2(282, 356)
 const SLAB := Vector2(586, 422)
 const THROW := preload("res://art/powder.jpg")
 const DUST := Color("ffe483")
 const GLASS := Color("d9ffff")
 const EDGE := Color("0b0d20")
 const Veil := preload("res://battle/veil.gd")
+const Poses := preload("res://actors/poses.gd")
 const DOWN := "res://art/folio/wolf_down.png"
 var resting: Texture2D
 const HERO := Vector2(426, 394)
 const LIA := Vector2(225, 450)
 const BEAST := Vector2(825, 432)
 const READY := Vector2(474, 395)
-const RUN := preload("res://actors/hero_motion.png")
-const GRIP_FRACTION := 0.843
-const SWORD_SIZE := 108.0
 const END_BEAST := Vector2(758, 429)
 
 var armed: bool
-var blade: Texture2D
 var waiting := false
 var fast_forward := false
 var striking := false
@@ -34,11 +30,10 @@ var music: AudioStreamPlayer
 var original_db := 0.0
 
 
-func _init(has_sword: bool, texture: Texture2D = null) -> void:
+func _init(has_sword: bool) -> void:
 	if ResourceLoader.exists(DOWN):
 		resting = load(DOWN)
 	armed = has_sword
-	blade = texture
 
 
 func strike() -> void:
@@ -133,24 +128,36 @@ func paint(b) -> void:
 	if not armed:
 		# Step inside the foreleg's reach instead of striking from sword range.
 		var counter := smoothstep(0.39, 0.72, t) * (1.0 - smoothstep(0.72, 1.18, t))
-		hero += Vector2(85, 34) * counter
+		hero += Vector2(26, 44) * counter
 	var wolf := BEAST + Vector2(-202, -17) * leap + Vector2(135, 14) * recoil
 	wolf.y -= sin(leap * PI) * 76
 	wolf.x += 7.0 * sin(b.clock * 32.0) if t > SHATTER else 0.0
-	var stoop := sin(smoothstep(1.38, 2.65, t) * PI)
-	var toss := smoothstep(4.72, SHATTER, t)
-	var lia := LIA + Vector2(21, 0) * toss
+	var toss := smoothstep(4.94, SHATTER, t)
+	var lia := LIA + Vector2(21, 0) * smoothstep(4.82,4.94,t)
 	var recovering := t >= SHATTER
-	_sprite(b, "wolf", wolf, 2 if t < 1.5 else (4 if recovering else 0), true)
-	_sprite(b, "lia", lia, 1 if stoop > 0.1 else (2 if toss > 0 else 0), false, 1.0 - 0.12 * stoop)
-	var slip := sin(smoothstep(0.7, 1.3, t) * PI)
-	var angle := lerpf(-1.12, 0.46, smoothstep(0.45, 0.76, t)) + slip * 0.46
-	angle -= 1.20 * smoothstep(1.42, 1.94, t)
-	_hero(b, hero, 3 if t < 1.44 else (4 if recovering and not waiting else 0), angle, 1.0, slip)
+	_wolf(b,wolf,2 if t < 1.5 else (4 if recovering else 0))
+	var reagent := "stance"
+	if t >= 1.38 and t < 2.0: reagent = "kneel"
+	elif t >= 4.82 and t < 4.94: reagent = "ready"
+	elif t >= 4.94 and t < 5.24: reagent = "throw"
+	elif t >= 5.24 and t < SHATTER: reagent = "recover"
+	elif recovering: reagent = "guard" if t < 6.22 else "idle"
+	_party(b,"lia",lia,reagent)
+	var pose := "guard"
+	if t >= 0.32 and t < 0.56: pose = "dash"
+	elif t >= 0.56 and t < 0.67: pose = "ready"
+	elif t >= 0.67 and t < 0.82: pose = "slash" if armed else "punch"
+	elif t >= 0.82 and t < 1.11: pose = "hurt"
+	elif t >= 1.11 and t < 1.61: pose = "crouch"
+	elif t >= 1.61 and t < SHATTER: pose = "idle"
+	elif t >= 6.22: pose = "charge"
+	_party(b,_hero_id(),hero,pose)
 	if t >= 0.72 and t < 1.04:
-		_sparks(b, Vector2(513, 343), (t - 0.72) / 0.32)
-	if t >= 4.82 and t < SHATTER:
-		var bottle := BOTTLE_START.lerp(SLAB, toss)
+		var contact := HERO + Vector2(-19,-38) + (Vector2.ZERO if armed else Vector2(26,44))
+		var point := Poses.tip(_hero_id(),"slash" if armed else "punch",contact,Poses.HEIGHT)
+		_sparks(b,point,(t - 0.72) / 0.32)
+	if t >= 4.94 and t < SHATTER:
+		var bottle := Poses.tip("lia","throw",lia,Poses.HEIGHT).lerp(SLAB,toss)
 		bottle.y -= 176 * sin(toss * PI)
 		_bottle(b, bottle, toss * TAU)
 	if recovering:
@@ -182,24 +189,14 @@ func _last_hit(b) -> void:
 	var breath := 1.0 + smoothstep(1.02, 1.48, t) * 0.016 * sin(t * 7.6)
 	var wolf := END_BEAST + Vector2(236 * recoil, -absf(sin(recoil * PI * 2)) * 16)
 	var hero := _position(t)
-	var pose := 0
-	if t > 1.18:
-		pose = 1
-	elif t > 0.93:
-		pose = 3
-	elif t > 0.44:
-		pose = -4
-	elif t > 0.24:
-		pose = -3
-	elif t > 0.075:
-		pose = 3
+	var pose := _finisher(t)
 	var tint := Color.WHITE.darkened(0.39 * collapse)
 	if impact >= 0.0:
 		tint = tint.lerp(Color("ffc890"), 1.0 - smoothstep(0, 0.18, impact))
 	b.draw_set_transform_matrix(camera())
 	if armed and t < HIT:
 		_takeup_glow(b, t)
-	_sprite(b, "lia", Vector2(246,450), 0)
+	_party(b,"lia",Vector2(246,450),"stance" if t < 1.3 else "idle")
 	_wolf_fall(b, wolf, recoil, collapse, tint)
 	if t > 0.24 and t < 0.76:
 		_dirt(b, READY, (t - 0.24) / 0.52, -1)
@@ -207,7 +204,12 @@ func _last_hit(b) -> void:
 		_dirt(b, wolf, (collapse - 0.15) / 0.85, 1)
 	if armed and t > 0.46 and t < 0.91:
 		_afterimage(b, t)
-	_hero(b, hero, pose, _angle(t), breath)
+	_party(b,_hero_id(),hero,pose,breath)
+	if armed and elapsed < 0.44:
+		var sparkle := sin(PI*smoothstep(0.07,0.43,elapsed))
+		var glint := Poses.tip("hero",pose,hero,Poses.HEIGHT)
+		b._diamond(glint,sparkle*2.5,sparkle*13,Color.WHITE)
+		b._diamond(glint,sparkle*8,sparkle*1.8,GLASS)
 	if elapsed < HIT + 0.48:
 		_powder(b, 1.25 + elapsed)
 	if impact >= 0.0 and impact < 0.56:
@@ -217,16 +219,20 @@ func _last_hit(b) -> void:
 func _position(t: float) -> Vector2:
 	var windup := smoothstep(0.0, 0.24, t)
 	var drive := smoothstep(0.24, 0.67, t)
-	var stride := Vector2(117 if armed else 144, 15)
+	var stride := Vector2(135 if armed else 148, 15)
 	var release := smoothstep(0.9, 1.24, t)
 	return READY + Vector2(-13, 6) * windup + drive * stride + Vector2(-12 * release, -13 * sin(PI * drive))
 
 
-func _angle(t: float) -> float:
-	var raise := smoothstep(0.05, 0.36, t)
-	var arc := smoothstep(0.42, 0.705, t)
-	var settle := smoothstep(0.82, 1.57, t)
-	return -0.74 - 0.63 * raise + 1.98 * arc - 0.31 * settle + 0.035 * settle * sin(t * 7.6)
+func _hero_id() -> String:
+	return "hero" if armed else "hero_unarmed"
+
+
+func _finisher(t: float) -> String:
+	if t < 0.12: return "charge"
+	if t < 0.24: return "crouch"
+	if t < 0.42: return "dash"
+	return Poses.swing("heavy",(t-HIT)*0.72,armed)
 
 
 func _takeup_glow(b, t: float) -> void:
@@ -235,27 +241,22 @@ func _takeup_glow(b, t: float) -> void:
 
 
 func _afterimage(b, t: float) -> void:
-	# The trail samples the moving wrist and blade, not a fixed circle.
-	var previous := Vector2.ZERO
-	var inner := Vector2.ZERO
-	for i in 17:
-		var ratio := i / 16.0
-		var past := maxf(0.44, t - (1.0 - ratio) * 0.175)
-		var hand := _position(past) + Vector2(36, -82.5)
-		var axis := Vector2.from_angle(_angle(past))
-		var tip := hand + axis * (SWORD_SIZE * GRIP_FRACTION)
-		var root := hand + axis * lerpf(88.0, 28.0, ratio)
-		if i > 0 and tip.distance_squared_to(previous) > 0.02:
-			var opacity := ratio * (1.0 - smoothstep(0.7, 0.90, t))
-			b.draw_line(previous, tip, Color(GLASS, opacity * 0.87), 3.0, true)
-			b.draw_line(inner, root, Color(DUST, opacity * 0.7), 1.75, true)
-			b.draw_line((previous + tip) * 0.5, (inner + root) * 0.5, Color(GLASS, opacity * 0.24), previous.distance_to(tip) + 1.0, true)
-		previous = tip
-		inner = root
+	# Use exactly the same cels as the freeze frame, even while the camera zooms.
+	var times := [0.51,HIT,HIT+0.108]
+	for n in 2:
+		var a: float = times[n]
+		var z: float = times[n+1]
+		var fade := 1.0-smoothstep(z,z+0.21,t)
+		var progress := smoothstep(a,z,t)
+		var start := Poses.tip("hero",_finisher(a),_position(a),Poses.HEIGHT)
+		var finish := Poses.tip("hero",_finisher(z),_position(z),Poses.HEIGHT)
+		var bend := start.lerp(finish,0.64)+Vector2(48,-66 if n == 0 else 54)
+		b.effects.cut(b,start,bend,finish,14,GLASS,fade*0.83,progress)
+		b.effects.cut(b,start+Vector2(0,14),bend+Vector2(-18,12),finish,3,DUST,fade*0.8,progress)
 
 
 func _contact(b, t: float) -> void:
-	var center := Vector2(661, 330) if armed else Vector2(630, 332)
+	var center := Poses.tip(_hero_id(),_finisher(HIT),_position(HIT),Poses.HEIGHT)
 	# The edge continues through the contact during the existing hit stop.
 	var fade := 1.0-smoothstep(0.13,0.39,t)
 	var progress := smoothstep(-0.04,0.12,t)
@@ -278,11 +279,11 @@ func _dirt(b, origin: Vector2, p: float, sign_x: int) -> void:
 func _wolf_fall(b, foot: Vector2, recoil: float, collapse: float, tint: Color) -> void:
 	if collapse == 0 or not b.frames.has("wolf"):
 		var frame := 4 if recoil < 0.05 else (2 if recoil < 0.68 else 3)
-		_sprite(b, "wolf", foot, frame, true, 1.0, tint)
+		_wolf(b,foot,frame,tint)
 		return
 	# One complete resting pose, facing left. Switch behind the impact dust.
 	if collapse < 0.38 or not resting:
-		_sprite(b,"wolf",foot,3,true,1.0,tint)
+		_wolf(b,foot,3,tint)
 		return
 	var world := camera()
 	b.draw_set_transform_matrix(world * Transform2D(0.0,Vector2(1,0.17),0.0,foot))
@@ -300,60 +301,22 @@ func _caption(b, who: String, line: String) -> void:
 	b._mid(line, 640, 593, 24, b.IVORY, 1110)
 
 
-func _sprite(b, id: String, foot: Vector2, frame: int, flip := false, vertical := 1.0, tint := Color.WHITE) -> void:
-	var size := Vector2(288, 208) if id == "wolf" else Vector2(120, 144)
+func _shadow(b, foot: Vector2, radius: float) -> void:
 	var world := camera()
-	b.draw_set_transform_matrix(world * Transform2D(0, Vector2(1, 0.25), 0, foot + Vector2(0, -3)))
-	b.draw_circle(Vector2.ZERO, size.x * 0.36, Color("07112077"))
-	b.draw_set_transform_matrix(world * Transform2D(0, Vector2(-1 if flip else 1, vertical), 0, foot.round()))
-	if id == "hero" and frame < 0:
-		# The forward stride has the fist raised and the shoulder rotated into the cut.
-		b.draw_texture_rect_region(RUN, Rect2(-84, -144, 168, 144), Rect2(-frame * 112, 192, 112, 96))
-	elif b.frames.has(id):
-		b.draw_texture_rect(b.frames[id][frame], Rect2(-size.x * 0.5, -size.y, size.x, size.y), false, tint)
-	else:
-		b.draw_circle(Vector2(0, -36), 36, tint)
+	b.draw_set_transform_matrix(world * Transform2D(0,Vector2(1,0.25),0,foot+Vector2(0,-3)))
+	b.draw_circle(Vector2.ZERO,radius,Color("07112077"))
 	b.draw_set_transform_matrix(world)
 
 
-func _hero(b, foot: Vector2, pose: int, angle: float, breath := 1.0, slip := 0.0) -> void:
-	_sprite(b, "hero", foot, pose, false, breath)
-	if not armed:
-		return
-	# Anchors are measured from the frame's bottom centre in source pixels.
-	var wrist := Vector2(17, -32)
-	match pose:
-		-3: wrist = Vector2(23, -59)
-		-4: wrist = Vector2(24, -55)
-		3: wrist = Vector2(11, -34)
-	var hand := foot.round() + wrist * Vector2(1.5, 1.5 * breath)
-	var world := camera()
-	var pivot := world * Transform2D(angle + PI * 0.5, hand)
-	b.draw_set_transform_matrix(pivot)
-	var tip_y := -SWORD_SIZE * GRIP_FRACTION - 4.5 * slip
-	if blade:
-		var w := SWORD_SIZE * blade.get_width() / float(blade.get_height())
-		b.draw_texture_rect(blade, Rect2(-w / 2, tip_y, w, SWORD_SIZE), false)
-	else:
-		# The untextured silhouette is only needed for standalone battle tests.
-		b.draw_colored_polygon(PackedVector2Array([Vector2(-5, -12), Vector2(-4, -79), Vector2(0, tip_y), Vector2(4, -79), Vector2(5,-12)]), GLASS)
-		b.draw_rect(Rect2(-13, -14, 26, 5), DUST)
-		b.draw_rect(Rect2(-3, -9, 6, 23), Color("56342a"))
-		b.draw_circle(Vector2(0, 14), 4, DUST)
-	if striking and elapsed < 0.44:
-		var fraction := smoothstep(0.07, 0.43, elapsed)
-		var sparkle := sin(PI * fraction)
-		var glint := Vector2(-3, lerpf(-25, tip_y + 5, fraction))
-		b._diamond(glint, sparkle * 2.5, sparkle * 13, Color.WHITE)
-		b._diamond(glint, sparkle * 8, sparkle * 1.8, GLASS)
-	# Wrap the knuckles over the leather after drawing the hilt behind them.
-	b.draw_rect(Rect2(-5,-6,10,12), Color("392837"))
-	b.draw_rect(Rect2(-4,-5,8,10), Color("bd7050"))
-	for i in 3:
-		b.draw_rect(Rect2(-2, -5 + i*3, 6, 2), Color("ffcea1"))
-	b.draw_rect(Rect2(-5, -4, 4, 7), Color("eaa477"))
-	b.draw_rect(Rect2(-4, -5, 3, 3), Color("ffe2b6"))
-	b.draw_set_transform_matrix(world)
+func _wolf(b, foot: Vector2, frame: int, tint := Color.WHITE) -> void:
+	_shadow(b,foot,104)
+	if b.frames.has("wolf"):
+		b.draw_texture_rect(b.frames.wolf[frame],Rect2(foot-Vector2(144,208),Vector2(-288,208)),false,tint)
+
+
+func _party(b, actor: String, foot: Vector2, pose: String, breath := 1.0) -> void:
+	_shadow(b,foot,43)
+	Poses.draw(b,actor,pose,foot,Poses.HEIGHT*breath)
 
 
 func _bottle(b, pos: Vector2, angle: float) -> void:

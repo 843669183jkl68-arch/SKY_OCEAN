@@ -1,7 +1,7 @@
 extends RefCounted
 ## Read-only combat choreography. All times are seconds relative to the existing hit.
 const Rules := preload("res://battle/encounter.gd")
-const BLADE := preload("res://art/blade.png")
+const Poses := preload("res://actors/poses.gd")
 const SUN := Color("ffbf57")
 const ICE := Color("68eaff")
 const JADE := Color("68ffbe")
@@ -9,7 +9,6 @@ const FIRE := Color("ff692f")
 const CLAW := Color("ff4954")
 const PEARL := Color("fff9e6")
 const IRIS := Color("b89aff")
-const WRIST := Vector2(36,-82.5)
 var halo := GradientTexture2D.new()
 
 
@@ -121,12 +120,16 @@ func burst(b: CanvasItem, p: Vector2, t: float, hue: Color, scale := 1.0, fractu
 
 func _aim(b, i: int) -> Vector2:
 	var p: Vector2 = b._bounds(i).get_center()
-	if i >= 2 and b.rules.is_wolf():
-		p += Vector2(-68,14)
+	if b.ambush and i == 3:
+		p += Vector2(-60,6)
+	elif b.ambush and i == 2:
+		p.x -= 21
+	elif i >= 2 and b.rules.is_wolf():
+		p += Vector2(-101,14)
 	return p
 
 
-func motion(b, elapsed: float) -> Vector2:
+func motion(b, elapsed: float, grounded := false) -> Vector2:
 	if b._friendly():
 		return Vector2.ZERO
 	var i: int = b.actor
@@ -142,7 +145,14 @@ func motion(b, elapsed: float) -> Vector2:
 		goal = p+Vector2(42,0)
 		height = 4
 	elif i == 0:
-		goal += Vector2(-119 if b.armed else -58,82)
+		var hit := Poses.swing(b.rules.action_id(i,b.cmd),0,b.armed)
+		goal -= Poses.tip("hero",hit,Vector2.ZERO,Poses.HEIGHT)
+	elif b.ambush:
+		var rush: bool = i == 3 and b.rules.oath.rush()
+		if b.rules.oath.barrier:
+			goal = Vector2(548,355)
+		goal += Vector2(108,76) if i == 3 else Vector2(68,51)
+		height = 10 if rush else 21
 	elif b.rules.is_wolf():
 		goal += Vector2(131,80)
 		height = 79 if b.rules.charging() and b.cmd == Rules.ATTACK else 27
@@ -150,47 +160,36 @@ func motion(b, elapsed: float) -> Vector2:
 		goal += Vector2(43,47)
 		height = 104
 	var pull := sin(PI*smoothstep(-0.32,-0.155,t))*(1 if i >= 2 else -1)
+	if grounded:
+		return (goal-p)*weight+Vector2(pull*14,0)
 	return (goal-p)*weight+Vector2(pull*14,-height*arc+absf(pull)*4)
 
 
-func _angle(t: float, rising: bool) -> float:
-	var angle := -1.98+1.98*smoothstep(-0.172,0.0,t)+1.07*smoothstep(0.042,0.167,t)
-	return -angle if rising else angle
-
-
-func _sword(b, t: float, hue: Color, rising: bool) -> void:
-	var alpha := smoothstep(-0.32,-0.24,t)*(1.0-smoothstep(0.24,0.435,t))
+func _edge_light(b, t: float, id: String, hue: Color) -> void:
+	var alpha := smoothstep(-0.23,-0.12,t)*(1.0-smoothstep(0.15,0.30,t))
 	if alpha < 0.01:
 		return
-	var hand: Vector2 = b._foot(0)+motion(b,b.elapsed).round()+WRIST
-	var angle := _angle(t,rising)
-	var tip := hand+Vector2.from_angle(angle)*94
-	# Sample the actual moving wrist before applying the sword rotation.
-	if t > -0.16 and t < 0.31:
-		var last := Vector2.ZERO
-		var inner := Vector2.ZERO
-		for n in 29:
-			var f := n/28.0
-			var past := maxf(-0.18,t-0.19*(1-f))
-			var wrist: Vector2 = b._foot(0)+motion(b,b.IMPACT+past)+WRIST
-			var axis := Vector2.from_angle(_angle(past,rising))
-			var edge := wrist+axis*94
-			var root := wrist+axis*(91-57*f)
-			if n > 0 and last.distance_squared_to(edge) > 0.1:
-				var strength := f*(1.0-smoothstep(0.15,0.31,t))
-				var tint := Color(hue,0.58*strength)
-				var transparent := Color(hue,0)
-				b.draw_primitive(PackedVector2Array([last,edge,root,inner]),PackedColorArray([tint,tint,transparent,transparent]),PackedVector2Array())
-				b.draw_line(last,edge,Color(hue,0.42*strength),13,true)
-				b.draw_line(last,edge,Color(PEARL,strength),3.2,true)
-				b.draw_line(inner,root,Color(hue,strength),1.3,true)
-			last = edge
-			inner = root
-	b.draw_set_transform(hand,angle+PI/2)
-	b.draw_texture_rect(BLADE,Rect2(-17.5,-94,35,111.5),false,Color(Color.WHITE,alpha))
-	b.draw_set_transform(Vector2.ZERO)
+	var foot: Vector2 = b._foot(0) + motion(b,b.elapsed).round()
+	var tip := Poses.tip("hero",Poses.swing(id,t),foot,Poses.HEIGHT)
 	glow(b,tip,Vector2.ONE*41,hue,alpha)
-	_star(b,tip,angle,14*alpha,PEARL,alpha)
+	_star(b,tip,PI/4+t*6,14*alpha,PEARL,alpha)
+	if id == "pierce":
+		# The thrust has its own forward streaks. Joining to the low windup
+		# would draw a diagonal across the moving swordsman's eyes.
+		return
+	# Each luminous arc joins the actual tip locations of two whole cels.
+	var points := [-0.14,-0.048,0.077,0.195]
+	for n in 3:
+		var start: float = points[n]
+		var end: float = points[n+1]
+		var fade := 1.0-smoothstep(end,end+0.16,t)
+		if t < end or fade < 0.01:
+			continue
+		var a := Poses.tip("hero",Poses.swing(id,start),b._foot(0)+motion(b,b.IMPACT+start),Poses.HEIGHT)
+		var z := Poses.tip("hero",Poses.swing(id,end),b._foot(0)+motion(b,b.IMPACT+end),Poses.HEIGHT)
+		var bend := a.lerp(z,0.5)+(Vector2(42,-46) if n == 0 else Vector2(17,0))
+		if a.distance_to(z) > 2:
+			cut(b,a,bend,z,8,hue,alpha*fade*0.8)
 
 
 func _melee(b, t: float, id: String, hue: Color) -> void:
@@ -198,8 +197,16 @@ func _melee(b, t: float, id: String, hue: Color) -> void:
 	var rising := id == "shatter"
 	var fade := 1.0-smoothstep(0.045,0.26,t)
 	if b.armed:
-		_sword(b,t,hue,rising)
-	if id == "sweep":
+		_edge_light(b,t,id,hue)
+	if id == "pierce":
+		for n in 3:
+			var start := p+Vector2(-49,22*(n-1))
+			cut(b,start,p,p+Vector2(123,4*(1-n)),9 if n == 1 else 4,ICE,fade,smoothstep(-0.10,0.012,t))
+	elif id == "heavy":
+		cut(b,p+Vector2(-95,-171),p+Vector2(40,-42),p+Vector2(58,92),31,SUN,fade,smoothstep(-0.11,0.065,t))
+		if t >= 0:
+			b.draw_arc(p+Vector2(0,36),25+t*317,PI,TAU,45,Color(SUN,fade),4,true)
+	elif id == "sweep":
 		var finish := _aim(b,b.recipients.back())+Vector2(93,-44)
 		var mid := p.lerp(finish,0.5)
 		for i in 3:
@@ -213,12 +220,12 @@ func _melee(b, t: float, id: String, hue: Color) -> void:
 		cut(b,p+Vector2(-81,-127),p+Vector2(49,-15),p+Vector2(44,98),15,SUN,fade,smoothstep(-0.08,0.083,t))
 	else:
 		for i in 3:
-			var start := p+Vector2(-109,17*i-24)
-			cut(b,start,start+Vector2(77,-10),p+Vector2(39,0),5,hue,fade,smoothstep(-0.10,0,t))
+			var start := p+Vector2(-32,17*i-22)
+			cut(b,start,start+Vector2(44,-10),p+Vector2(55,0),5,hue,fade,smoothstep(-0.10,0,t))
 
 
 func _cast(b, p: Vector2, t: float, fire: bool) -> void:
-	var source: Vector2 = b._foot(1)+motion(b,b.elapsed)+Vector2(27,-86)
+	var source := Poses.tip("lia",Poses.alchemy("attack",t),b._foot(1)+motion(b,b.elapsed),Poses.HEIGHT)
 	var light := FIRE if fire else IRIS
 	var wind := smoothstep(-0.32,-0.185,t)*(1.0-smoothstep(-0.09,0.06,t))
 	glow(b,source,Vector2.ONE*60,light,wind)
@@ -283,7 +290,7 @@ func _ward(b, p: Vector2, hue: Color, alpha: float) -> void:
 
 func _support(b, p: Vector2, id: String, t: float) -> void:
 	var alpha := smoothstep(-0.32,-0.06,t)*(1-smoothstep(0.17,0.48,t))
-	if id in ["guard","cover"]:
+	if id in ["guard","cover","parry","log","slope"]:
 		_ward(b,p+Vector2(44+17*alpha,0),ICE if id == "guard" else SUN,alpha)
 		return
 	var light := JADE if id == "rain" else (SUN if id == "potion" else ICE)
@@ -307,6 +314,9 @@ func _support(b, p: Vector2, id: String, t: float) -> void:
 
 
 func _enemy(b, p: Vector2, t: float, target: int) -> void:
+	if b.ambush:
+		b.ambush.attack(b,p,t,target)
+		return
 	var dodge: bool = b.landed and b.rules.dodged
 	var block: bool = b.rules.guards[target] or b.rules.covering
 	var wolf: bool = b.rules.is_wolf()
@@ -341,7 +351,7 @@ func _enemy(b, p: Vector2, t: float, target: int) -> void:
 func paint(b) -> void:
 	var t: float = b.elapsed-b.IMPACT
 	var actor: int = b.actor
-	var id: String = Rules.LOADOUT[actor][b.cmd] if actor < 2 else "enemy"
+	var id: String = b.rules.action_id(actor,b.cmd) if actor < 2 else "enemy"
 	var hue: Color = {"sweep":JADE,"shatter":ICE,"ember":FIRE}.get(id,IRIS if actor == 1 else SUN)
 	if b.boosting:
 		var charge := smoothstep(-0.32,-0.20,t)*(1-smoothstep(-0.03,0.12,t))
@@ -363,7 +373,7 @@ func paint(b) -> void:
 		var p := _aim(b,i)
 		if actor >= 2:
 			_enemy(b,p,t,i)
-		elif i < 2:
+		elif b.rules.friendly(i):
 			_support(b,p,id,t)
 		else:
 			if actor == 1:
@@ -372,7 +382,9 @@ func paint(b) -> void:
 			var combo: bool = b.landed and i in b.follow_ups
 			if combo:
 				cut(b,p+Vector2(-92,82),p+Vector2(-16,-21),p+Vector2(126,-61),13,ICE,1-smoothstep(0.08,0.31,t),smoothstep(0,0.12,t))
-			burst(b,p,t,hue,1.19 if b.boosting or combo else 0.83,broken or id == "shatter")
+			if id == "pierce":
+				hue = ICE
+			burst(b,p,t,hue,1.19 if b.boosting or combo or id == "heavy" else 0.83,broken or id in ["shatter","heavy"])
 	if b.landed:
 		for i in b.recipients:
 			var label: String = b.captions[i]

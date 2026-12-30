@@ -28,6 +28,13 @@ func switch_to(key: String) -> void:
 	music.play()
 	music.stream_paused = muted
 
+func shutdown() -> void:
+	silent = true
+	for player in get_children():
+		if player is AudioStreamPlayer:
+			player.stop()
+			player.stream = null
+
 func toggle() -> void:
 	muted = not muted
 	music.stream_paused = muted

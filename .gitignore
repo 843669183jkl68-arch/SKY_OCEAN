@@ -1,0 +1,6 @@
+/game/.godot/
+/game/export_credentials.cfg
+/game/export_presets.cfg
+*.tmp
+Thumbs.db
+.DS_Store
